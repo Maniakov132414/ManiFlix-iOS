@@ -617,21 +617,40 @@ struct DiscoverView: View {
 
     private func loadAll(forceRefresh: Bool = false) async {
         isLoading = true
+        defer { isLoading = false }
         errorMsg = nil
-        currentPage = 1
-        hasMorePages = true
+        let source = prefs.normalizedBaseURL
+        if heroMovies.isEmpty, let cached = await DiscoverCatalogCache.shared.load(source: source), !Task.isCancelled {
+            applyCatalog(cached)
+        }
         do {
             let boot = try await appState.fetchBootstrapDiscover(forceRefresh: forceRefresh)
-            let hero = boot.heroMovies ?? []
-            self.heroMovies = hero
-            self.hasMorePages = hero.count >= 12
-            if let s = boot.seriesMovies, !s.isEmpty { self.seriesMovies = s }
-            if let m = boot.singleMovies, !m.isEmpty { self.singleMovies = m }
-            if let a = boot.animeMovies, !a.isEmpty { self.animeMovies = a }
+            guard !Task.isCancelled else { return }
+            let catalog = DiscoverCatalogCache.Catalog(
+                latest: boot.heroMovies ?? [],
+                series: boot.seriesMovies ?? [],
+                single: boot.singleMovies ?? [],
+                anime: boot.animeMovies ?? []
+            )
+            if heroMovies.isEmpty || !catalog.latest.isEmpty {
+                applyCatalog(catalog)
+                await DiscoverCatalogCache.shared.save(catalog, source: source)
+            }
         } catch {
-            self.errorMsg = error.localizedDescription
+            if !Task.isCancelled { errorMsg = error.localizedDescription }
         }
-        isLoading = false
+    }
+
+    private func applyCatalog(_ catalog: DiscoverCatalogCache.Catalog) {
+        heroMovies = catalog.latest
+        seriesMovies = catalog.series
+        singleMovies = catalog.single
+        animeMovies = catalog.anime
+        if selectedCategory == .all {
+            currentPage = 1
+            hasMorePages = catalog.latest.count >= 12
+        }
+        if heroSelection >= min(5, visibleHero.count) { heroSelection = 0 }
     }
 
     private func loadCategoryFeed(for category: DiscoverCategoryFilter, reset: Bool) async {
@@ -685,6 +704,7 @@ struct DiscoverView: View {
     private func loadMoreCurrentFeed() async {
         guard !isLoadingMore else { return }
         if selectedCategory == .all {
+            guard !isLoading else { return }
             isLoadingMore = true
             defer { isLoadingMore = false }
             let nextPage = currentPage + 1
