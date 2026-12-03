@@ -7,9 +7,46 @@ struct SettingsView: View {
     @ObservedObject private var updates = UpdateManager.shared
     @Environment(\.colorScheme) private var colorScheme
 
+    @State private var secretStep = 0
+    @State private var showSecretPrompt = false
+    private let secretSteps = [
+        ("Một góc riêng của ManiFlix", "Danh mục này có nội dung dành cho người trưởng thành.", "Tiếp tục"),
+        ("Hiện trên thiết bị này?", "Phim từ danh mục này có thể xuất hiện trong Tiếp tục xem khi Bí mật đang bật.", "Mình hiểu"),
+        ("Mở cửa nhé?", "Bạn có thể đóng lại bất cứ lúc nào trong Cài đặt.", "Mở Bí mật")
+    ]
+
     var body: some View {
         Form {
-            Toggle(prefs.tr("Bí mật", "Secret"), isOn: $appState.secretMode)
+            Toggle(prefs.tr("Bí mật", "Secret"), isOn: Binding(
+                get: { appState.secretMode },
+                set: { enabled in
+                    if enabled { secretStep = 0; showSecretPrompt = true }
+                    else { appState.secretMode = false }
+                }
+            ))
+            .sheet(isPresented: $showSecretPrompt) {
+                let step = secretSteps[secretStep]
+                VStack(alignment: .leading, spacing: 18) {
+                    Text(step.0).font(.title2.bold())
+                    Text(step.1).foregroundStyle(.secondary)
+                    HStack {
+                        Button("Để sau") { showSecretPrompt = false }
+                            .keyboardShortcut(.cancelAction)
+                        Spacer()
+                        Button(step.2) {
+                            if secretStep == secretSteps.count - 1 {
+                                appState.secretMode = true
+                                showSecretPrompt = false
+                            } else {
+                                secretStep += 1
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+                .padding(28)
+                .frame(maxWidth: 460)
+            }
             Section(prefs.tr("Ngôn ngữ & Phụ đề", "Language & Subtitles")) {
                 Picker(prefs.tr("Ngôn ngữ ứng dụng", "App Language"), selection: $prefs.uiLanguage) {
                     Text("Tiếng Việt").tag("vi")
