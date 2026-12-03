@@ -510,6 +510,7 @@ struct MovieDetailView: View {
             let res = try await ManiFlixAPI.shared.fetchMovieDetail(slug: slug)
             self.detail = res.movie
             self.servers = res.episodes ?? []
+            isLoading = false
             async let franchiseTask = ManiFlixAPI.shared.fetchFranchise(slug: slug)
             async let relatedTask: Void = loadRelatedMovies(for: res.movie)
             if let fr = try? await franchiseTask {
