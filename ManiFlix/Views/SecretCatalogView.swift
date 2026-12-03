@@ -28,10 +28,9 @@ struct SecretCatalogView: View {
     @State private var showGenres = false
     @State private var genreQuery = ""
 
-    private var matchingGenres: [SecretMoviesPage.Filter] {
-        let query = genreQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        return query.isEmpty ? genres : genres.filter { $0.label.localizedStandardContains(query) }
-    }
+    @State private var genreLoadFailed = false
+    @State private var loadingGenres = false
+    @State private var genreRetry = 0
 
     var body: some View {
         Group {
@@ -83,8 +82,12 @@ struct SecretCatalogView: View {
         .sheet(isPresented: $showGenres) {
             NavigationView {
                 List {
+                    if loadingGenres { ProgressView() }
+                    if genreLoadFailed {
+                        Button(prefs.tr("Thử lại", "Retry")) { genreRetry += 1 }
+                    }
                     Button(prefs.tr("Tất cả thể loại", "All genres")) { selectGenre(nil) }
-                    ForEach(matchingGenres) { item in
+                    ForEach(genres) { item in
                         Button { selectGenre(item) } label: {
                             HStack {
                                 Text(item.label)
@@ -94,6 +97,7 @@ struct SecretCatalogView: View {
                         }
                     }
                 }
+                .task(id: "\(genreQuery):\(genreRetry)") { await loadGenres() }
                 .searchable(text: $genreQuery, prompt: prefs.tr("Tìm thể loại", "Search genres"))
                 .navigationTitle(prefs.tr("Thể loại", "Genres"))
                 .toolbar {
@@ -103,6 +107,25 @@ struct SecretCatalogView: View {
                 }
             }
             .navigationViewStyle(.stack)
+        }
+    }
+
+    @MainActor
+    private func loadGenres() async {
+        let query = genreQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        genres = []
+        genreLoadFailed = false
+        loadingGenres = true
+        do {
+            if !query.isEmpty { try await Task.sleep(nanoseconds: 220_000_000) }
+            let found = try await ManiFlixAPI.shared.fetchSecretGenres(query: query)
+            guard !Task.isCancelled else { return }
+            genres = found
+            loadingGenres = false
+        } catch {
+            guard !Task.isCancelled else { return }
+            genreLoadFailed = true
+            loadingGenres = false
         }
     }
 
@@ -127,7 +150,6 @@ struct SecretCatalogView: View {
         do {
             let response = try await ManiFlixAPI.shared.fetchSecretMovies(page: page, genre: genre?.slug)
             guard !Task.isCancelled, appState.secretMode else { return }
-            if let filters = response.filters { genres = filters.filter { $0.kind == "genre" } }
             result = response
         } catch {
             guard !Task.isCancelled, appState.secretMode else { return }

@@ -134,7 +134,7 @@ final class ManiFlixAPI {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("ManiFlix/3.0.1", forHTTPHeaderField: "User-Agent")
+        req.setValue("ManiFlix/3.0.2", forHTTPHeaderField: "User-Agent")
         if forceRefresh {
             req.cachePolicy = .reloadIgnoringLocalCacheData
         }
@@ -193,8 +193,16 @@ final class ManiFlixAPI {
         )
     }
 
+    func fetchSecretGenres(query: String) async throws -> [SecretMoviesPage.Filter] {
+        struct Result: Decodable { let items: [SecretMoviesPage.Filter] }
+        let result: Result = try await request(path: "/api/secret/filters", query: [
+            URLQueryItem(name: "kind", value: "genre"), URLQueryItem(name: "q", value: query)
+        ])
+        return result.items
+    }
+
     func fetchSecretMovies(page: Int, genre: String? = nil) async throws -> SecretMoviesPage {
-        var query = [URLQueryItem(name: "page", value: String(page))]
+        var query = [URLQueryItem(name: "page", value: String(page)), URLQueryItem(name: "filters", value: "0")]
         if let genre { query.append(URLQueryItem(name: "genre", value: genre)) }
         return try await request(path: "/api/secret/movies", query: query)
     }
