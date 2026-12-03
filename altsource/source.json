@@ -72,8 +72,8 @@
       "version": "3.0.4",
       "versionDate": "2026-12-03T14:47:09Z",
       "versionDescription": "Nút Phát xuất hiện sớm hơn khi thông tin phim và nguồn phát đã sẵn sàng; các nội dung liên quan tiếp tục tải nền.",
-      "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.0.4/ManiFlix-iOS17-NoPlug.ipa",
-      "size": 3814664,
+      "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.0.4/ManiFlix-iOS17-Full.ipa",
+      "size": 3900562,
       "versions": [
         {
           "version": "3.0.4",
@@ -82,8 +82,8 @@
           "versionDate": "2026-12-03",
           "localizedDescription": "Nút Phát xuất hiện sớm hơn khi thông tin phim và nguồn phát đã sẵn sàng; các nội dung liên quan tiếp tục tải nền.",
           "versionDescription": "Nút Phát xuất hiện sớm hơn khi thông tin phim và nguồn phát đã sẵn sàng; các nội dung liên quan tiếp tục tải nền.",
-          "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.0.4/ManiFlix-iOS17-NoPlug.ipa",
-          "size": 3814664,
+          "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.0.4/ManiFlix-iOS17-Full.ipa",
+          "size": 3900562,
           "minOSVersion": "17.0"
         },
         {
@@ -93,8 +93,8 @@
           "versionDate": "2026-11-30",
           "localizedDescription": "Thêm tìm kiếm và bộ lọc thể loại trong tab Bí mật trên iOS.",
           "versionDescription": "Thêm tìm kiếm và bộ lọc thể loại trong tab Bí mật trên iOS.",
-          "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.0.3/ManiFlix-iOS17-NoPlug.ipa",
-          "size": 3814576,
+          "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.0.3/ManiFlix-iOS17-Full.ipa",
+          "size": 3900475,
           "minOSVersion": "17.0"
         }
       ],
@@ -118,8 +118,8 @@
       "version": "3.0.4",
       "versionDate": "2026-12-03T14:47:09Z",
       "versionDescription": "Nút Phát xuất hiện sớm hơn khi thông tin phim và nguồn phát đã sẵn sàng; các nội dung liên quan tiếp tục tải nền.",
-      "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.0.4/ManiFlix-iOS17-NoPlug.ipa",
-      "size": 3814664,
+      "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.0.4/ManiFlix-Legacy-iOS15-NoPlug.ipa",
+      "size": 3817469,
       "versions": [
         {
           "version": "3.0.4",
@@ -128,9 +128,9 @@
           "versionDate": "2026-12-03",
           "localizedDescription": "Nút Phát xuất hiện sớm hơn khi thông tin phim và nguồn phát đã sẵn sàng; các nội dung liên quan tiếp tục tải nền.",
           "versionDescription": "Nút Phát xuất hiện sớm hơn khi thông tin phim và nguồn phát đã sẵn sàng; các nội dung liên quan tiếp tục tải nền.",
-          "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.0.4/ManiFlix-iOS17-NoPlug.ipa",
-          "size": 3814664,
-          "minOSVersion": "17.0"
+          "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.0.4/ManiFlix-Legacy-iOS15-NoPlug.ipa",
+          "size": 3817469,
+          "minOSVersion": "15.0"
         },
         {
           "version": "3.0.3",
@@ -139,9 +139,9 @@
           "versionDate": "2026-11-30",
           "localizedDescription": "Thêm tìm kiếm và bộ lọc thể loại trong tab Bí mật trên iOS.",
           "versionDescription": "Thêm tìm kiếm và bộ lọc thể loại trong tab Bí mật trên iOS.",
-          "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.0.3/ManiFlix-iOS17-NoPlug.ipa",
-          "size": 3814576,
-          "minOSVersion": "17.0"
+          "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.0.3/ManiFlix-Legacy-iOS15-NoPlug.ipa",
+          "size": 3817532,
+          "minOSVersion": "15.0"
         }
       ],
       "appPermissions": {
@@ -164,8 +164,8 @@
       "version": "3.0.4",
       "versionDate": "2026-12-03T14:47:09Z",
       "versionDescription": "Nút Phát xuất hiện sớm hơn khi thông tin phim và nguồn phát đã sẵn sàng; các nội dung liên quan tiếp tục tải nền.",
-      "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.0.4/ManiFlix-iOS17-NoPlug.ipa",
-      "size": 3814664,
+      "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.0.4/ManiFlix-Legacy-iOS15-Full.ipa",
+      "size": 3906262,
       "versions": [
         {
           "version": "3.0.4",
@@ -174,9 +174,9 @@
           "versionDate": "2026-12-03",
           "localizedDescription": "Nút Phát xuất hiện sớm hơn khi thông tin phim và nguồn phát đã sẵn sàng; các nội dung liên quan tiếp tục tải nền.",
           "versionDescription": "Nút Phát xuất hiện sớm hơn khi thông tin phim và nguồn phát đã sẵn sàng; các nội dung liên quan tiếp tục tải nền.",
-          "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.0.4/ManiFlix-iOS17-NoPlug.ipa",
-          "size": 3814664,
-          "minOSVersion": "17.0"
+          "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.0.4/ManiFlix-Legacy-iOS15-Full.ipa",
+          "size": 3906262,
+          "minOSVersion": "15.0"
         },
         {
           "version": "3.0.3",
@@ -185,9 +185,9 @@
           "versionDate": "2026-11-30",
           "localizedDescription": "Thêm tìm kiếm và bộ lọc thể loại trong tab Bí mật trên iOS.",
           "versionDescription": "Thêm tìm kiếm và bộ lọc thể loại trong tab Bí mật trên iOS.",
-          "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.0.3/ManiFlix-iOS17-NoPlug.ipa",
-          "size": 3814576,
-          "minOSVersion": "17.0"
+          "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.0.3/ManiFlix-Legacy-iOS15-Full.ipa",
+          "size": 3906324,
+          "minOSVersion": "15.0"
         }
       ],
       "appPermissions": {
