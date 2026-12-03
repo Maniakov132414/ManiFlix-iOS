@@ -17,6 +17,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            if appState.secretSettingsOpens >= 5 {
             Toggle(prefs.tr("Bí mật", "Secret"), isOn: Binding(
                 get: { appState.secretMode },
                 set: { enabled in
@@ -46,6 +47,7 @@ struct SettingsView: View {
                 }
                 .padding(28)
                 .frame(maxWidth: 460)
+            }
             }
             Section(prefs.tr("Ngôn ngữ & Phụ đề", "Language & Subtitles")) {
                 Picker(prefs.tr("Ngôn ngữ ứng dụng", "App Language"), selection: $prefs.uiLanguage) {
@@ -251,6 +253,7 @@ struct SettingsView: View {
         .adaptiveHiddenScrollBackground()
         .background(ManiFlixTheme.background(scheme: colorScheme).ignoresSafeArea())
         .navigationTitle("Cài đặt")
+        .onAppear { appState.secretSettingsOpens = min(5, appState.secretSettingsOpens + 1) }
         .adaptiveSoftScrollEdge()
     }
 }

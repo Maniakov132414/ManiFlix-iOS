@@ -27,6 +27,7 @@ final class AppState: ObservableObject {
     }
     @Published var currentUser: UserInfo?
     @Published var favorites: [FavoriteEntry] = []
+    @Published var secretSettingsOpens = 0
     @Published var secretMode = UserDefaults.standard.bool(forKey: "maniflix.secretMode") {
         didSet { UserDefaults.standard.set(secretMode, forKey: "maniflix.secretMode") }
     }
