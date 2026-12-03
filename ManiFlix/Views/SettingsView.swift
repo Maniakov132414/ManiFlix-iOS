@@ -9,6 +9,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Toggle(prefs.tr("Bí mật", "Secret"), isOn: $appState.secretMode)
             Section(prefs.tr("Ngôn ngữ & Phụ đề", "Language & Subtitles")) {
                 Picker(prefs.tr("Ngôn ngữ ứng dụng", "App Language"), selection: $prefs.uiLanguage) {
                     Text("Tiếng Việt").tag("vi")

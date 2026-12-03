@@ -27,6 +27,17 @@ final class AppState: ObservableObject {
     }
     @Published var currentUser: UserInfo?
     @Published var favorites: [FavoriteEntry] = []
+    @Published var secretMode = UserDefaults.standard.bool(forKey: "maniflix.secretMode") {
+        didSet { UserDefaults.standard.set(secretMode, forKey: "maniflix.secretMode") }
+    }
+
+    private func showsLibraryItem(_ slug: String) -> Bool {
+        secretMode || !slug.lowercased().hasPrefix("bm-")
+    }
+
+    var visibleHistory: [HistoryEntry] { history.filter { showsLibraryItem($0.slug) } }
+    var visibleFavorites: [FavoriteEntry] { favorites.filter { showsLibraryItem($0.slug) } }
+
     @Published var history: [HistoryEntry] = []
     @Published var blockedMovies: [BlockedMovieRecord] = []
     @Published var likedSlugs: Set<String> = []

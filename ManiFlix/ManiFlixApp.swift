@@ -155,6 +155,11 @@ struct RootTabScaffold: View {
                         Tab("Tủ phim", systemImage: "bookmark") {
                             navWrapper { LibraryView() }
                         }
+                        if appState.secretMode {
+                            Tab("Bí mật", systemImage: "lock") {
+                                navWrapper { SecretCatalogView() }
+                            }
+                        }
                         Tab("Cài đặt", systemImage: "gearshape") {
                             navWrapper { SettingsView() }
                         }
@@ -264,6 +269,11 @@ struct RootTabScaffold: View {
 
             navWrapper { LibraryView() }
                 .tabItem { Label("Tủ phim", systemImage: "bookmark") }
+
+            if appState.secretMode {
+                navWrapper { SecretCatalogView() }
+                    .tabItem { Label("Bí mật", systemImage: "lock") }
+            }
 
             navWrapper { SettingsView() }
                 .tabItem { Label("Cài đặt", systemImage: "gearshape") }

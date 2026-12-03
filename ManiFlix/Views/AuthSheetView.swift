@@ -32,13 +32,13 @@ struct AuthSheetView: View {
                         HStack {
                             Text("Lịch sử xem")
                             Spacer()
-                            Text("\(appState.history.count) phim")
+                            Text("\(appState.visibleHistory.count) phim")
                                 .foregroundColor(.secondary)
                         }
                         HStack {
                             Text("Phim đã lưu")
                             Spacer()
-                            Text("\(appState.favorites.count) phim")
+                            Text("\(appState.visibleFavorites.count) phim")
                                 .foregroundColor(.secondary)
                         }
                     }

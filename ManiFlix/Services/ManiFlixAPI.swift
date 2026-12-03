@@ -193,6 +193,10 @@ final class ManiFlixAPI {
         )
     }
 
+    func fetchSecretMovies(page: Int) async throws -> SecretMoviesPage {
+        try await request(path: "/api/secret/movies", query: [URLQueryItem(name: "page", value: "\(page)")])
+    }
+
     func fetchMovies(page: Int = 1) async throws -> MoviesPageResponse {
         try await request(path: "/api/movies", query: [URLQueryItem(name: "page", value: "\(page)")], cacheTTL: 60)
     }

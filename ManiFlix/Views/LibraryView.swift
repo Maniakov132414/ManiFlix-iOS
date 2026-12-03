@@ -71,7 +71,7 @@ struct LibraryView: View {
 
     private var historyList: some View {
         Group {
-            if appState.history.isEmpty {
+            if appState.visibleHistory.isEmpty {
                 VStack(spacing: 12) {
                     if !appState.isLoggedIn {
                         syncBanner
@@ -85,7 +85,7 @@ struct LibraryView: View {
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     }
-                    ForEach(appState.history) { entry in
+                    ForEach(appState.visibleHistory) { entry in
                         NavigationLink(destination: MovieDetailView(slug: entry.slug, seedMovie: nil)) {
                             HStack(spacing: 12) {
                                 CachedPosterImage(url: entry.displayPosterURL, maxPixelSize: 240)
@@ -153,7 +153,7 @@ struct LibraryView: View {
 
     private var favoritesGrid: some View {
         Group {
-            if appState.favorites.isEmpty {
+            if appState.visibleFavorites.isEmpty {
                 emptyState(icon: "bookmark", text: "Chưa có phim đã lưu.")
             } else {
                 ScrollView {
@@ -162,7 +162,7 @@ struct LibraryView: View {
                         count: ManiFlixTheme.adaptiveGridColumnCount(width: containerWidth)
                     )
                     LazyVGrid(columns: cols, spacing: 14) {
-                        ForEach(appState.favorites) { fav in
+                        ForEach(appState.visibleFavorites) { fav in
                             let item = MovieItem(
                                 _id: nil,
                                 name: fav.name ?? fav.slug,

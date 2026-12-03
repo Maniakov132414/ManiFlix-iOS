@@ -230,7 +230,7 @@ struct DiscoverView: View {
                                     .padding(.horizontal, 16)
                             }
 
-                            if !appState.history.isEmpty {
+                            if !appState.visibleHistory.isEmpty {
                                 continueWatchingRail
                             }
 
@@ -467,7 +467,7 @@ struct DiscoverView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 12) {
-                    ForEach(appState.history.prefix(10)) { item in
+                    ForEach(appState.visibleHistory.prefix(10)) { item in
                         let cardItem = MovieItem(
                             _id: nil,
                             name: item.name ?? item.slug,
