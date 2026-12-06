@@ -86,6 +86,24 @@ struct SettingsView: View {
                 }
             }
 
+            if appState.isAdmin {
+                Section("Quản trị") {
+                    NavigationLink {
+                        AdminPanelView()
+                    } label: {
+                        HStack {
+                            Label("Admin Panel", systemImage: "shield.lefthalf.filled")
+                            Spacer()
+                            if appState.isSuperAdmin {
+                                Text("Super Admin")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundColor(prefs.currentAccentColor)
+                            }
+                        }
+                    }
+                }
+            }
+
             Section("Giao diện & Chẩn đoán") {
                 NavigationLink {
                     ThemeSettingsView()

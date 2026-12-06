@@ -75,6 +75,7 @@ struct MovieDetailView: View {
                                         franchiseSection
                                     }
                                     episodeSelectorSection(movie: movie)
+                                    MovieCommunitySection(slug: movie.slug)
                                     if !relatedMovies.isEmpty {
                                         relatedMoviesRail
                                     }
@@ -99,6 +100,9 @@ struct MovieDetailView: View {
                             }
 
                             creditsSection(movie: movie)
+
+                            MovieCommunitySection(slug: movie.slug)
+                                .padding(.horizontal, panePadding)
 
                             if !relatedMovies.isEmpty {
                                 relatedMoviesRail
@@ -557,5 +561,250 @@ struct MovieDetailView: View {
                 .filter { $0.slug != slug && !appState.isBlocked(slug: $0.slug) }
                 .prefix(12)
         )
+    }
+}
+
+struct MovieCommunitySection: View {
+    let slug: String
+
+    @ObservedObject private var prefs = AppPreferences.shared
+    @ObservedObject private var appState = AppState.shared
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var likesCount: Int = 0
+    @State private var userLiked: Bool = false
+    @State private var comments: [MovieComment] = []
+    @State private var isLoading = true
+    @State private var isTogglingLike = false
+    @State private var commentText = ""
+    @State private var isSubmitting = false
+    @State private var errorText: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Text("Cộng đồng & Bình luận")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+
+                Spacer()
+
+                Button {
+                    Task { await toggleLike() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: userLiked ? "heart.fill" : "heart")
+                            .font(.caption.weight(.semibold))
+                        Text("\(likesCount)")
+                            .font(.caption.weight(.semibold))
+                            .monospacedDigit()
+                    }
+                    .foregroundColor(userLiked ? .white : ManiFlixTheme.primaryText(colorScheme))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(userLiked ? prefs.currentAccentColor : ManiFlixTheme.cardFill(colorScheme))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .strokeBorder(userLiked ? prefs.currentAccentColor : ManiFlixTheme.cardStroke(colorScheme), lineWidth: 0.7)
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(isTogglingLike)
+            }
+
+            HStack(spacing: 8) {
+                TextField(
+                    appState.isLoggedIn ? "Viết bình luận..." : "Bình luận (nhanh hoặc đăng nhập)...",
+                    text: $commentText
+                )
+                .font(.subheadline)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(ManiFlixTheme.cardFill(colorScheme))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(ManiFlixTheme.cardStroke(colorScheme), lineWidth: 0.6)
+                )
+
+                Button {
+                    Task { await submitComment() }
+                } label: {
+                    Group {
+                        if isSubmitting {
+                            ProgressView()
+                                .scaleEffect(0.8)
+                                .tint(.white)
+                        } else {
+                            Text("Gửi")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                    }
+                    .foregroundColor(ManiFlixTheme.accentInkColor)
+                    .frame(width: 62, height: 39)
+                    .background(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(canSubmit ? prefs.currentAccentColor : prefs.currentAccentColor.opacity(0.45))
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(!canSubmit || isSubmitting)
+            }
+
+            if let err = errorText, !err.isEmpty {
+                Text(err)
+                    .font(.caption)
+                    .foregroundColor(.red)
+            }
+
+            if isLoading {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .scaleEffect(0.8)
+                        .tint(prefs.currentAccentColor)
+                    Text("Đang tải bình luận...")
+                        .font(.caption)
+                        .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                }
+                .padding(.vertical, 6)
+            } else if comments.isEmpty {
+                Text("Chưa có bình luận nào. Hãy là người đầu tiên nhận xét!")
+                    .font(.caption)
+                    .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                    .padding(.vertical, 4)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(comments) { item in
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 6) {
+                                Text(item.author)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+
+                                if item.isAdmin == true {
+                                    Text("Admin")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundColor(prefs.currentAccentColor)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                .fill(prefs.currentAccentColor.opacity(0.16))
+                                        )
+                                }
+
+                                Spacer()
+
+                                if let createdAt = item.createdAt, createdAt > 0 {
+                                    Text(Self.formatCommentDate(createdAt))
+                                        .font(.caption2)
+                                        .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                                }
+                            }
+
+                            Text(item.text)
+                                .font(.subheadline)
+                                .foregroundColor(ManiFlixTheme.primaryText(colorScheme).opacity(0.92))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(11)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(ManiFlixTheme.cardFill(colorScheme))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(ManiFlixTheme.cardStroke(colorScheme), lineWidth: 0.5)
+                        )
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .adaptiveGlassCard(cornerRadius: 16)
+        .task(id: slug) {
+            await loadCommunity()
+        }
+    }
+
+    private var canSubmit: Bool {
+        let len = commentText.trimmingCharacters(in: .whitespacesAndNewlines).count
+        return len >= 2 && len <= 500
+    }
+
+    private func loadCommunity() async {
+        isLoading = true
+        errorText = nil
+        do {
+            let res = try await ManiFlixAPI.shared.fetchMovieCommunity(slug: slug, token: appState.token)
+            likesCount = res.likes ?? 0
+            userLiked = res.userLiked ?? false
+            comments = res.comments ?? []
+        } catch {
+            // Keep silent on initial load failure unless empty
+        }
+        isLoading = false
+    }
+
+    private func toggleLike() async {
+        guard !isTogglingLike else { return }
+        isTogglingLike = true
+        errorText = nil
+        defer { isTogglingLike = false }
+        do {
+            let res = try await ManiFlixAPI.shared.toggleMovieLike(slug: slug, token: appState.token)
+            if let likes = res.likes { likesCount = likes }
+            if let liked = res.userLiked { userLiked = liked }
+            Haptics.impact(.light)
+        } catch {
+            errorText = error.localizedDescription
+            Haptics.notify(.error)
+        }
+    }
+
+    private func submitComment() async {
+        let trimmed = commentText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 2 else {
+            errorText = "Bình luận cần ít nhất 2 ký tự."
+            return
+        }
+        isSubmitting = true
+        errorText = nil
+        defer { isSubmitting = false }
+        do {
+            let res = try await ManiFlixAPI.shared.postMovieComment(
+                slug: slug,
+                text: trimmed,
+                token: appState.token
+            )
+            if let updated = res.comments {
+                comments = updated
+            } else {
+                await loadCommunity()
+            }
+            commentText = ""
+            Haptics.notify(.success)
+        } catch {
+            errorText = error.localizedDescription
+            Haptics.notify(.error)
+        }
+    }
+
+    private static let dateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "vi_VN")
+        df.dateFormat = "dd/MM HH:mm"
+        return df
+    }()
+
+    private static func formatCommentDate(_ millis: Double) -> String {
+        let date = Date(timeIntervalSince1970: millis / 1000.0)
+        return dateFormatter.string(from: date)
     }
 }

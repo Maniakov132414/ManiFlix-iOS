@@ -47,6 +47,7 @@ final class AppState: ObservableObject {
     @Published var activeEngine: PlayerEngine?
     @Published var deepLinkSlug: String?
     @Published var globalBannerMessage: String?
+    @Published var activeAnnouncement: ActiveAnnouncement?
 
     private let blockedKey = "prefs.blockedMovies.v1"
     private let likedKey = "prefs.likedSlugs.v1"
@@ -71,6 +72,46 @@ final class AppState: ObservableObject {
         !authToken.isEmpty && currentUser != nil
     }
 
+    var token: String? {
+        authToken.isEmpty ? nil : authToken
+    }
+
+    var isAdmin: Bool {
+        guard isLoggedIn, let user = currentUser else { return false }
+        return user.resolvedIsAdmin
+    }
+
+    var isSuperAdmin: Bool {
+        guard isLoggedIn, let user = currentUser else { return false }
+        return user.resolvedIsSuperAdmin
+    }
+
+    var visibleAnnouncement: ActiveAnnouncement? {
+        guard let ann = activeAnnouncement,
+              ann.active != false,
+              !ann.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              ann.id != AppPreferences.shared.dismissedNoticeId else {
+            return nil
+        }
+        return ann
+    }
+
+    func refreshActiveAnnouncement() async {
+        guard let res = try? await ManiFlixAPI.shared.fetchActiveAnnouncement() else { return }
+        if let ann = res.announcement,
+           ann.active != false,
+           !ann.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            self.activeAnnouncement = ann
+        } else {
+            self.activeAnnouncement = nil
+        }
+    }
+
+    func dismissActiveAnnouncement() {
+        guard let ann = activeAnnouncement else { return }
+        AppPreferences.shared.dismissedNoticeId = ann.id
+    }
+
     func fetchBootstrapDiscover(forceRefresh: Bool = false) async throws -> BootstrapDiscoverResponse {
         let tok = authToken.isEmpty ? nil : authToken
         if let boot = try? await ManiFlixAPI.shared.fetchBootstrapDiscover(token: tok, forceRefresh: forceRefresh) {
@@ -81,7 +122,7 @@ final class AppState: ObservableObject {
             if hasAny {
                 if tok != nil {
                     if let user = boot.user {
-                        self.currentUser = user
+                        self.currentUser = user.mergingMissingPermissions(from: self.currentUser)
                         if let themeCfg = user.themeConfig {
                             AppPreferences.shared.applyServerTheme(themeCfg)
                         }

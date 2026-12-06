@@ -195,14 +195,70 @@ struct DiscoverView: View {
                             if !visibleHero.isEmpty {
                                 let featured = Array(visibleHero.prefix(5))
                                 VStack(spacing: 10) {
-                                    TabView(selection: $heroSelection) {
-                                        ForEach(Array(featured.enumerated()), id: \.element.id) { idx, movie in
-                                            heroCard(for: movie)
-                                                .tag(idx)
+                                    ZStack {
+                                        TabView(selection: $heroSelection) {
+                                            ForEach(Array(featured.enumerated()), id: \.element.id) { idx, movie in
+                                                heroCard(for: movie)
+                                                    .tag(idx)
+                                            }
+                                        }
+                                        .frame(height: heroTabHeight)
+                                        .tabViewStyle(.page(indexDisplayMode: .never))
+
+                                        if featured.count > 1 {
+                                            HStack {
+                                                Button {
+                                                    Haptics.impact(.light)
+                                                    withAnimation(.easeInOut(duration: 0.28)) {
+                                                        heroSelection = (heroSelection - 1 + featured.count) % featured.count
+                                                    }
+                                                } label: {
+                                                    Image(systemName: "chevron.left")
+                                                        .font(.system(size: 13, weight: .bold))
+                                                        .foregroundColor(.white)
+                                                        .frame(width: 32, height: 32)
+                                                        .background(
+                                                            Circle()
+                                                                .fill(Color.black.opacity(0.42))
+                                                                .background(Circle().fill(.ultraThinMaterial))
+                                                        )
+                                                        .overlay(
+                                                            Circle()
+                                                                .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.75)
+                                                        )
+                                                }
+                                                .buttonStyle(.plain)
+                                                .accessibilityLabel("Slide trước")
+
+                                                Spacer()
+
+                                                Button {
+                                                    Haptics.impact(.light)
+                                                    withAnimation(.easeInOut(duration: 0.28)) {
+                                                        heroSelection = (heroSelection + 1) % featured.count
+                                                    }
+                                                } label: {
+                                                    Image(systemName: "chevron.right")
+                                                        .font(.system(size: 13, weight: .bold))
+                                                        .foregroundColor(.white)
+                                                        .frame(width: 32, height: 32)
+                                                        .background(
+                                                            Circle()
+                                                                .fill(Color.black.opacity(0.42))
+                                                                .background(Circle().fill(.ultraThinMaterial))
+                                                        )
+                                                        .overlay(
+                                                            Circle()
+                                                                .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.75)
+                                                        )
+                                                }
+                                                .buttonStyle(.plain)
+                                                .accessibilityLabel("Slide tiếp theo")
+                                            }
+                                            .padding(.horizontal, 26)
+                                            .padding(.bottom, 26)
                                         }
                                     }
-                                    .frame(height: heroTabHeight)
-                                    .tabViewStyle(.page(indexDisplayMode: .never))
 
                                     if featured.count > 1 {
                                         HStack(spacing: 6) {

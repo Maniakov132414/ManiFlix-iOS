@@ -171,6 +171,7 @@ struct ManiFlixPlayerView: View {
     @State private var showAudioDrawer = false
     @State private var showSubtitleSheet = false
     @State private var showAspectSheet = false
+    @State private var showCommunitySheet = false
     @State private var autoHideTask: Task<Void, Never>?
 
     @State private var isLongPressBoosting = false
@@ -373,6 +374,9 @@ struct ManiFlixPlayerView: View {
         }
         .sheet(isPresented: $showAspectSheet) {
             aspectSheet
+        }
+        .sheet(isPresented: $showCommunitySheet) {
+            communitySheet
         }
     }
 
@@ -593,16 +597,28 @@ struct ManiFlixPlayerView: View {
                 .buttonStyle(.plain)
                 .adaptiveGlassCapsule()
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(engine.movie.localizedPrimaryTitle(prefs.uiLanguage))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                    Text(engine.currentEpisode?.name ?? "Tập 1")
+                Button {
+                    showCommunitySheet = true
+                    scheduleAutoHide()
+                    Haptics.impact(.light)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(engine.movie.localizedPrimaryTitle(prefs.uiLanguage))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                        HStack(spacing: 5) {
+                            Text(engine.currentEpisode?.name ?? "Tập 1")
+                            Image(systemName: "bubble.left.and.bubble.right")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
                         .font(.caption2)
-                        .foregroundColor(Color(white: 0.7))
+                        .foregroundColor(Color(white: 0.78))
                         .lineLimit(1)
+                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
 
                 Spacer()
 
@@ -1034,15 +1050,19 @@ struct ManiFlixPlayerView: View {
                             }
                         }
 
-                        Text(
-                            spatial.isAirPlayOutput
-                                ? "Đang phát qua AirPlay — âm lượng giữ nguyên 100%."
-                                : (prefs.volumeBoostPct > 100
-                                    ? "Đang bật khuếch đại +\(prefs.volumeBoostPct - 100)% kèm bộ giới hạn mềm chống rè."
-                                    : "100% mặc định (không xử lý PCM, tiết kiệm pin).")
-                        )
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
+                        if spatial.isAirPlayOutput {
+                            Text("Đang phát qua AirPlay — âm lượng giữ nguyên 100%.")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        } else if prefs.volumeBoostPct > 100 {
+                            Text("Đang bật khuếch đại +\(prefs.volumeBoostPct - 100)%.")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        } else {
+                            Text("100% mặc định.")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
                     }
                     .padding(.vertical, 2)
 
@@ -1102,6 +1122,20 @@ struct ManiFlixPlayerView: View {
                         }
                     }
                     .onChange(of: prefs.pitchAlgorithm) { _ in engine.refreshSpatialAudio() }
+                }
+
+                Section("Cộng đồng & Chi tiết") {
+                    NavigationLink {
+                        ScrollView {
+                            MovieCommunitySection(slug: engine.movie.slug)
+                                .padding(16)
+                        }
+                        .background(Color.black.ignoresSafeArea())
+                        .navigationTitle("Thích & Bình luận")
+                        .navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        Label("Thích & Bình luận phim", systemImage: "bubble.left.and.bubble.right")
+                    }
                 }
 
                 Section("Liên kết & mở ngoài") {
@@ -1517,6 +1551,58 @@ struct ManiFlixPlayerView: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var communitySheet: some View {
+        NavigationView {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        CachedPosterImage(
+                            url: engine.movie.displayPosterURL,
+                            fallbackURL: engine.movie.displayThumbURL,
+                            maxPixelSize: 200
+                        )
+                        .frame(width: 58, height: 84)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(engine.movie.localizedPrimaryTitle(prefs.uiLanguage))
+                                .font(.headline)
+                                .foregroundColor(.white)
+                                .lineLimit(2)
+                            if let epName = engine.currentEpisode?.name, !epName.isEmpty {
+                                Text(epName)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            if !engine.movie.plainSynopsis.isEmpty {
+                                Text(engine.movie.plainSynopsis)
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(2)
+                            }
+                        }
+                        Spacer()
+                    }
+                    .padding(12)
+                    .adaptiveGlassCard(cornerRadius: 16)
+
+                    MovieCommunitySection(slug: engine.movie.slug)
+                }
+                .padding(16)
+            }
+            .background(Color.black.ignoresSafeArea())
+            .navigationTitle("Cộng đồng phim")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Xong") { showCommunitySheet = false }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .tint(prefs.currentAccentColor)
     }
 
     private func toggleControls() {

@@ -13,6 +13,7 @@ struct ManiFlixApp: App {
     @StateObject private var appState = AppState.shared
     @StateObject private var prefs = AppPreferences.shared
     @StateObject private var updates = UpdateManager.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -20,8 +21,17 @@ struct ManiFlixApp: App {
                 .preferredColorScheme(prefs.resolvedColorScheme)
                 .tint(prefs.currentAccentColor)
                 .task {
-                    await appState.bootstrapSession()
-                    await updates.checkForUpdates(manual: false)
+                    async let sessionTask: Void = appState.bootstrapSession()
+                    async let noticeTask: Void = appState.refreshActiveAnnouncement()
+                    async let updateTask: Void = updates.checkForUpdates(manual: false)
+                    _ = await (sessionTask, noticeTask, updateTask)
+                }
+                .onChange(of: scenePhase) { phase in
+                    if phase == .active {
+                        Task {
+                            await appState.refreshActiveAnnouncement()
+                        }
+                    }
                 }
                 .onOpenURL { url in
                     handleIncomingURL(url)
@@ -134,6 +144,7 @@ struct RootTabScaffold: View {
     @ObservedObject private var appState = AppState.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var noticeDragOffsetY: CGFloat = 0
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -158,6 +169,11 @@ struct RootTabScaffold: View {
                         if appState.secretMode {
                             Tab("Bí mật", systemImage: "lock") {
                                 navWrapper { SecretCatalogView() }
+                            }
+                        }
+                        if appState.isAdmin {
+                            Tab("Admin", systemImage: "shield.lefthalf.filled") {
+                                navWrapper { AdminPanelView() }
                             }
                         }
                         Tab("Cài đặt", systemImage: "gearshape") {
@@ -191,12 +207,26 @@ struct RootTabScaffold: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
                         .adaptiveGlassCapsule(interactive: false)
-                        .padding(.top, 10)
+                        .padding(.top, appState.visibleAnnouncement == nil ? 10 : 96)
                     Spacer()
                 }
                 .allowsHitTesting(false)
+                .zIndex(50)
+            }
+
+            if let notice = appState.visibleAnnouncement {
+                VStack {
+                    topAnnouncementBanner(notice)
+                        .frame(maxWidth: horizontalSizeClass == .regular ? 540 : .infinity)
+                        .padding(.horizontal, 14)
+                        .padding(.top, 8)
+                    Spacer()
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .zIndex(45)
             }
         }
+        .animation(.spring(response: 0.42, dampingFraction: 0.82), value: appState.visibleAnnouncement?.id)
         .sheet(isPresented: Binding(
             get: { appState.deepLinkSlug != nil },
             set: { if !$0 { appState.deepLinkSlug = nil } }
@@ -275,9 +305,137 @@ struct RootTabScaffold: View {
                     .tabItem { Label("Bí mật", systemImage: "lock") }
             }
 
+            if appState.isAdmin {
+                navWrapper { AdminPanelView() }
+                    .tabItem { Label("Admin", systemImage: "shield.lefthalf.filled") }
+            }
+
             navWrapper { SettingsView() }
                 .tabItem { Label("Cài đặt", systemImage: "gearshape") }
         }
+    }
+
+    private func noticeAccentColor(_ level: String?) -> Color {
+        switch (level ?? "info").lowercased() {
+        case "maintenance", "warn":
+            return Color.orange
+        case "important":
+            return prefs.currentAccentColor
+        default:
+            return prefs.currentAccentColor
+        }
+    }
+
+    private func noticeIconName(_ level: String?) -> String {
+        switch (level ?? "info").lowercased() {
+        case "maintenance":
+            return "wrench.and.screwdriver.fill"
+        case "warn":
+            return "exclamationmark.triangle.fill"
+        case "important":
+            return "megaphone.fill"
+        default:
+            return "bell.badge.fill"
+        }
+    }
+
+    private func topAnnouncementBanner(_ notice: ActiveAnnouncement) -> some View {
+        let tint = noticeAccentColor(notice.level)
+        let titleText = (notice.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let linkUrlText = (notice.linkUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let linkLabelText = (notice.linkLabel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return HStack(alignment: .top, spacing: 11) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(tint.opacity(0.18))
+                    .frame(width: 34, height: 34)
+                Image(systemName: noticeIconName(notice.level))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(tint)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                if !titleText.isEmpty {
+                    Text(titleText)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                        .lineLimit(1)
+                }
+
+                Text(notice.message)
+                    .font(.caption)
+                    .foregroundColor(ManiFlixTheme.primaryText(colorScheme).opacity(0.9))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(4)
+
+                if !linkUrlText.isEmpty, let url = URL(string: linkUrlText) {
+                    Button {
+                        UIApplication.shared.open(url)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(linkLabelText.isEmpty ? "Xem chi tiết" : linkLabelText)
+                                .font(.caption2.weight(.semibold))
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 10, weight: .bold))
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(tint)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 2)
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            Button {
+                Haptics.impact(.light)
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                    appState.dismissActiveAnnouncement()
+                    noticeDragOffsetY = 0
+                }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(Color.secondary.opacity(0.16)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Đóng thông báo")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .adaptiveGlassCard(cornerRadius: 18, interactive: true, tint: tint)
+        .shadow(color: Color.black.opacity(0.22), radius: 14, x: 0, y: 6)
+        .offset(y: noticeDragOffsetY)
+        .gesture(
+            DragGesture(minimumDistance: 10)
+                .onChanged { value in
+                    if value.translation.height < 0 {
+                        noticeDragOffsetY = value.translation.height * 0.75
+                    }
+                }
+                .onEnded { value in
+                    if value.translation.height < -24 || value.predictedEndTranslation.height < -48 {
+                        Haptics.impact(.light)
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                            appState.dismissActiveAnnouncement()
+                            noticeDragOffsetY = 0
+                        }
+                    } else {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) {
+                            noticeDragOffsetY = 0
+                        }
+                    }
+                }
+        )
     }
 
     @ViewBuilder

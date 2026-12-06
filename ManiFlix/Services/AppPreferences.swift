@@ -463,6 +463,9 @@ final class AppPreferences: ObservableObject {
     @Published var hasCompletedLanguageSetup: Bool {
         didSet { defaults.set(hasCompletedLanguageSetup, forKey: "pref.hasCompletedLanguageSetup") }
     }
+    @Published var dismissedNoticeId: String {
+        didSet { defaults.set(dismissedNoticeId, forKey: "pref.dismissedNoticeId") }
+    }
 
     func tr(_ vi: String, _ en: String) -> String {
         uiLanguage == "en" ? en : vi
@@ -562,6 +565,7 @@ final class AppPreferences: ObservableObject {
         let savedBoost = ud.object(forKey: "pref.volumeBoostPct") as? Int ?? 100
         self.volumeBoostPct = ((min(max(savedBoost, 100), 300) + 12) / 25) * 25
         self.hasCompletedLanguageSetup = ud.bool(forKey: "pref.hasCompletedLanguageSetup")
+        self.dismissedNoticeId = ud.string(forKey: "pref.dismissedNoticeId") ?? ""
     }
 
     var normalizedBaseURL: String {

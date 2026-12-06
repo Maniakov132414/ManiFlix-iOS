@@ -580,6 +580,217 @@ struct UserInfo: Codable, Hashable {
     let favoritesCount: Int?
     let historyCount: Int?
     let themeConfig: UserThemeConfig?
+    let secretMode: Bool?
+    let isAdmin: Bool?
+    let isSuperAdmin: Bool?
+    let commentBanned: Bool?
+
+    var resolvedIsSuperAdmin: Bool {
+        isSuperAdmin == true || username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "maniakov"
+    }
+
+    var resolvedIsAdmin: Bool {
+        resolvedIsSuperAdmin || isAdmin == true
+    }
+
+    func mergingMissingPermissions(from previous: UserInfo?) -> UserInfo {
+        guard let previous = previous,
+              previous.username.caseInsensitiveCompare(username) == .orderedSame else {
+            return self
+        }
+        return UserInfo(
+            username: username,
+            displayName: displayName ?? previous.displayName,
+            favoritesCount: favoritesCount ?? previous.favoritesCount,
+            historyCount: historyCount ?? previous.historyCount,
+            themeConfig: themeConfig ?? previous.themeConfig,
+            secretMode: secretMode ?? previous.secretMode,
+            isAdmin: isAdmin ?? previous.isAdmin,
+            isSuperAdmin: isSuperAdmin ?? previous.isSuperAdmin,
+            commentBanned: commentBanned ?? previous.commentBanned
+        )
+    }
+}
+
+struct MovieComment: Codable, Identifiable, Hashable {
+    let id: String
+    let author: String
+    let username: String?
+    let isAdmin: Bool?
+    let isMember: Bool?
+    let text: String
+    let createdAt: Double?
+}
+
+struct MovieCommunityResponse: Codable {
+    let likes: Int?
+    let userLiked: Bool?
+    let comments: [MovieComment]?
+}
+
+struct MovieLikeResponse: Codable {
+    let success: Bool?
+    let likes: Int?
+    let userLiked: Bool?
+    let error: String?
+}
+
+struct MovieCommentSubmitResponse: Codable {
+    let success: Bool?
+    let comments: [MovieComment]?
+    let error: String?
+}
+
+struct ActiveAnnouncement: Codable, Identifiable, Hashable {
+    let id: String
+    let title: String?
+    let message: String
+    let level: String?
+    let linkUrl: String?
+    let linkLabel: String?
+    let active: Bool?
+    let createdAt: Double?
+    let createdBy: String?
+}
+
+struct ActiveAnnouncementResponse: Codable {
+    let announcement: ActiveAnnouncement?
+    let fundBannerEnabled: Bool?
+}
+
+struct AdminActionResponse: Codable {
+    let success: Bool?
+    let error: String?
+}
+
+struct AdminAnnouncementsResponse: Codable {
+    let success: Bool?
+    let announcements: [ActiveAnnouncement]?
+    let fundBannerEnabled: Bool?
+    let error: String?
+}
+
+struct AdminAnnouncementMutationResponse: Codable {
+    let success: Bool?
+    let announcement: ActiveAnnouncement?
+    let error: String?
+}
+
+struct AdminUserRecord: Codable, Identifiable, Hashable {
+    var id: String { username }
+    let username: String
+    let displayName: String?
+    let createdAt: Double?
+    let isAdmin: Bool?
+    let isSuperAdmin: Bool?
+    let commentBanned: Bool?
+    let banned: Bool?
+    let favoritesCount: Int?
+    let historyCount: Int?
+}
+
+struct AdminUsersResponse: Codable {
+    let success: Bool?
+    let users: [AdminUserRecord]?
+    let error: String?
+}
+
+struct AdminUserMutationResponse: Codable {
+    let success: Bool?
+    let user: UserInfo?
+    let error: String?
+}
+
+struct AdminCommentRecord: Codable, Identifiable, Hashable {
+    let id: String
+    let slug: String
+    let author: String
+    let username: String?
+    let isAdmin: Bool?
+    let isMember: Bool?
+    let text: String
+    let createdAt: Double?
+}
+
+struct AdminCommentsResponse: Codable {
+    let success: Bool?
+    let comments: [AdminCommentRecord]?
+    let error: String?
+}
+
+struct AdminMarkerRecord: Codable, Identifiable, Hashable {
+    var id: String { "\(slug)-\(ep)-\(markerId ?? "\(start)-\(end)")" }
+    let markerId: String?
+    let slug: String
+    let ep: String
+    let type: String?
+    let mode: String?
+    let start: Double
+    let end: Double
+    let label: String?
+    let updatedAt: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case markerId = "id"
+        case slug, ep, type, mode, start, end, label, updatedAt
+    }
+}
+
+struct AdminMarkersResponse: Codable {
+    let success: Bool?
+    let markers: [AdminMarkerRecord]?
+    let error: String?
+}
+
+struct AdminMarkerMutationResponse: Codable {
+    let success: Bool?
+    let marker: AdMarker?
+    let error: String?
+}
+
+struct AdminAdReportRecord: Codable, Identifiable, Hashable {
+    let id: String
+    let slug: String
+    let ep: FlexibleString?
+    let reportType: String?
+    let type: String?
+    let start: Double?
+    let end: Double?
+    let oldStart: Double?
+    let oldEnd: Double?
+    let markerId: String?
+    let label: String?
+    let createdAt: Double?
+}
+
+struct AdminReportsResponse: Codable {
+    let success: Bool?
+    let reports: [AdminAdReportRecord]?
+    let error: String?
+}
+
+struct AdminIntroScanResponse: Codable {
+    let success: Bool?
+    let scannedCount: Int?
+    let foundCount: Int?
+    let error: String?
+}
+
+struct AdminSystemResponse: Codable {
+    let success: Bool?
+    let uptimeSec: Int?
+    let rssMb: Double?
+    let usersCount: Int?
+    let commentsCount: Int?
+    let reportsCount: Int?
+    let fundBannerEnabled: Bool?
+    let error: String?
+}
+
+struct AdminFundBannerResponse: Codable {
+    let success: Bool?
+    let fundBannerEnabled: Bool?
+    let error: String?
 }
 
 struct AuthResponse: Codable {

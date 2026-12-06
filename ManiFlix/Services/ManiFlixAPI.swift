@@ -8,7 +8,7 @@ enum APIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidURL: return "URL máy chủ không hợp lệ."
-        case .badStatus(let code, let msg): return "Lỗi máy chủ HTTP \(code): \(msg)"
+        case .badStatus(let code, let msg): return msg.isEmpty ? "Lỗi máy chủ HTTP \(code)" : msg
         case .decodingFailed(let detail): return "Lỗi giải mã dữ liệu: \(detail)"
         }
     }
@@ -134,7 +134,7 @@ final class ManiFlixAPI {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("ManiFlix/3.1.0", forHTTPHeaderField: "User-Agent")
+        req.setValue("ManiFlix/3.2.0", forHTTPHeaderField: "User-Agent")
         if forceRefresh {
             req.cachePolicy = .reloadIgnoringLocalCacheData
         }
@@ -156,6 +156,10 @@ final class ManiFlixAPI {
                 throw APIError.badStatus(0, "Không nhận được phản hồi HTTP")
             }
             guard (200..<300).contains(http.statusCode) else {
+                if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let errText = json["error"] as? String, !errText.isEmpty {
+                    throw APIError.badStatus(http.statusCode, errText)
+                }
                 let msg = String(data: data, encoding: .utf8) ?? "Unknown error"
                 throw APIError.badStatus(http.statusCode, msg)
             }
@@ -375,5 +379,197 @@ final class ManiFlixAPI {
             "surface": surface
         ]
         _ = try await request(path: "/api/user/theme", method: "POST", body: body, token: token) as ThemeSaveAck
+    }
+
+    // MARK: - Movie Community (Likes & Comments)
+
+    func fetchMovieCommunity(slug: String, token: String? = nil) async throws -> MovieCommunityResponse {
+        let encoded = slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? slug
+        return try await request(
+            path: "/api/movie/\(encoded)/community",
+            token: token,
+            forceRefresh: true
+        )
+    }
+
+    func toggleMovieLike(slug: String, token: String? = nil) async throws -> MovieLikeResponse {
+        let encoded = slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? slug
+        return try await request(
+            path: "/api/movie/\(encoded)/like",
+            method: "POST",
+            token: token
+        )
+    }
+
+    func postMovieComment(slug: String, text: String, authorName: String? = nil, token: String? = nil) async throws -> MovieCommentSubmitResponse {
+        let encoded = slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? slug
+        var body: [String: Any] = ["text": text]
+        if let authorName = authorName?.trimmingCharacters(in: .whitespacesAndNewlines), !authorName.isEmpty {
+            body["authorName"] = authorName
+        }
+        return try await request(
+            path: "/api/movie/\(encoded)/comment",
+            method: "POST",
+            body: body,
+            token: token
+        )
+    }
+
+    // MARK: - Public Announcements
+
+    func fetchActiveAnnouncement() async throws -> ActiveAnnouncementResponse {
+        try await request(path: "/api/announcements/active", forceRefresh: true)
+    }
+
+    // MARK: - Admin APIs
+
+    func fetchAdminAnnouncements(token: String) async throws -> AdminAnnouncementsResponse {
+        try await request(path: "/api/admin/announcements", token: token, forceRefresh: true)
+    }
+
+    func createAdminAnnouncement(
+        token: String,
+        title: String,
+        message: String,
+        level: String,
+        linkUrl: String,
+        linkLabel: String
+    ) async throws -> AdminAnnouncementMutationResponse {
+        let body: [String: Any] = [
+            "title": title,
+            "message": message,
+            "level": level,
+            "linkUrl": linkUrl,
+            "linkLabel": linkLabel,
+            "active": true,
+            "deactivateOthers": true
+        ]
+        return try await request(path: "/api/admin/announcements", method: "POST", body: body, token: token)
+    }
+
+    func toggleAdminAnnouncement(token: String, id: String, active: Bool) async throws -> AdminAnnouncementMutationResponse {
+        try await request(
+            path: "/api/admin/announcements/toggle",
+            method: "POST",
+            body: ["id": id, "active": active],
+            token: token
+        )
+    }
+
+    func deleteAdminAnnouncement(token: String, id: String) async throws -> AdminActionResponse {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try await request(path: "/api/admin/announcements/\(encoded)", method: "DELETE", token: token)
+    }
+
+    func fetchAdminUsers(token: String) async throws -> AdminUsersResponse {
+        try await request(path: "/api/admin/users", token: token, forceRefresh: true)
+    }
+
+    func setAdminUserRole(token: String, username: String, isAdmin: Bool) async throws -> AdminUserMutationResponse {
+        try await request(
+            path: "/api/admin/users/role",
+            method: "POST",
+            body: ["username": username, "isAdmin": isAdmin],
+            token: token
+        )
+    }
+
+    func setAdminUserStatus(token: String, username: String, commentBanned: Bool? = nil, banned: Bool? = nil) async throws -> AdminUserMutationResponse {
+        var body: [String: Any] = ["username": username]
+        if let commentBanned = commentBanned { body["commentBanned"] = commentBanned }
+        if let banned = banned { body["banned"] = banned }
+        return try await request(path: "/api/admin/users/status", method: "POST", body: body, token: token)
+    }
+
+    func fetchAdminComments(token: String) async throws -> AdminCommentsResponse {
+        try await request(path: "/api/admin/comments", token: token, forceRefresh: true)
+    }
+
+    func deleteAdminComment(token: String, slug: String, id: String) async throws -> AdminActionResponse {
+        try await request(
+            path: "/api/admin/comments",
+            method: "DELETE",
+            body: ["slug": slug, "id": id],
+            token: token
+        )
+    }
+
+    func fetchAdminMarkers(token: String) async throws -> AdminMarkersResponse {
+        try await request(path: "/api/admin/markers", token: token, forceRefresh: true)
+    }
+
+    func saveAdminMarker(
+        token: String,
+        slug: String,
+        ep: String,
+        type: String,
+        mode: String,
+        start: Double,
+        end: Double,
+        label: String
+    ) async throws -> AdminMarkerMutationResponse {
+        let body: [String: Any] = [
+            "slug": slug,
+            "ep": ep,
+            "type": type,
+            "mode": mode,
+            "start": start,
+            "end": end,
+            "label": label
+        ]
+        return try await request(path: "/api/admin/markers", method: "POST", body: body, token: token)
+    }
+
+    func deleteAdminMarker(token: String, slug: String, ep: String, id: String) async throws -> AdminActionResponse {
+        try await request(
+            path: "/api/admin/markers",
+            method: "DELETE",
+            body: ["slug": slug, "ep": ep, "id": id],
+            token: token
+        )
+    }
+
+    func fetchAdminReports(token: String) async throws -> AdminReportsResponse {
+        try await request(path: "/api/admin/reports", token: token, forceRefresh: true)
+    }
+
+    func handleAdminReport(token: String, id: String, action: String) async throws -> AdminActionResponse {
+        try await request(
+            path: "/api/admin/reports/action",
+            method: "POST",
+            body: ["id": id, "action": action],
+            token: token
+        )
+    }
+
+    func scanAdminIntroSkipper(token: String, slug: String = "", title: String = "", ep: String = "1") async throws -> AdminIntroScanResponse {
+        var body: [String: Any] = ["save": true]
+        if !slug.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["slug"] = slug.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["title"] = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if !ep.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["ep"] = ep.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return try await request(path: "/api/admin/intro-skipper/scan", method: "POST", body: body, token: token)
+    }
+
+    func fetchAdminSystem(token: String) async throws -> AdminSystemResponse {
+        try await request(path: "/api/admin/system", token: token, forceRefresh: true)
+    }
+
+    func clearAdminCache(token: String) async throws -> AdminActionResponse {
+        try await request(path: "/api/admin/cache/clear", method: "POST", body: [:], token: token)
+    }
+
+    func setAdminFundBanner(token: String, enabled: Bool) async throws -> AdminFundBannerResponse {
+        try await request(
+            path: "/api/admin/fund-banner",
+            method: "POST",
+            body: ["enabled": enabled],
+            token: token
+        )
     }
 }
