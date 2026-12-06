@@ -188,26 +188,27 @@ final class AudioSpatialEngine: ObservableObject {
         }
 
         boostAttachTask?.cancel()
-        boostAttachTask = Task { [weakSelf = self, weakItem = item, weakPlayer = player] in
-            guard let item = weakItem else { return }
-            let loadedTracks = try? await item.asset.loadTracks(withMediaType: .audio)
+        boostAttachTask = Task { [weak self, weak item, weak player] in
+            guard let strongItem = item else { return }
+            let loadedTracks = try? await strongItem.asset.loadTracks(withMediaType: .audio)
             guard !Task.isCancelled else { return }
-            await MainActor.run {
-                guard let self = weakSelf,
-                      let player = weakPlayer,
-                      player.currentItem === item else { return }
+            await MainActor.run { [weak self, weak strongItem, weak player] in
+                guard let self = self,
+                      let resolvedItem = strongItem,
+                      let resolvedPlayer = player,
+                      resolvedPlayer.currentItem === resolvedItem else { return }
                 let latestPct = min(max(prefs.volumeBoostPct, 100), 300)
                 guard latestPct > 100, !self.isAirPlayOutput else { return }
-                let resolvedTrack = loadedTracks?.first ?? item.tracks.compactMap({ $0.assetTrack }).first(where: { $0.mediaType == .audio })
+                let resolvedTrack = loadedTracks?.first ?? resolvedItem.tracks.compactMap({ $0.assetTrack }).first(where: { $0.mediaType == .audio })
                 guard let audioTrack = resolvedTrack else {
                     // Fail silently back to 1.0 without breaking HLS/FairPlay audio
-                    if item.audioMix != nil {
-                        item.audioMix = nil
+                    if resolvedItem.audioMix != nil {
+                        resolvedItem.audioMix = nil
                     }
-                    player.volume = 1.0
+                    resolvedPlayer.volume = 1.0
                     return
                 }
-                self.attachBoostTap(to: item, track: audioTrack, gain: Float(latestPct) / 100.0)
+                self.attachBoostTap(to: resolvedItem, track: audioTrack, gain: Float(latestPct) / 100.0)
             }
         }
     }
