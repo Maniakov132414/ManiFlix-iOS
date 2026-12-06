@@ -424,11 +424,9 @@ final class AppPreferences: ObservableObject {
         didSet { defaults.set(uiLanguage, forKey: "pref.uiLanguage") }
     }
     static let subtitleColorHexPresets: [String] = [
-        "#FFFFFF",
-        "#FFE066",
-        "#7DD3FC",
-        "#CBD5E1",
-        "#FDA4AF"
+        "#FFFFFF", "#F8FAFC", "#FEF08A", "#FFE066", "#FBBF24", "#FB923C",
+        "#F87171", "#FDA4AF", "#F472B6", "#E879F9", "#C084FC", "#A78BFA",
+        "#7DD3FC", "#60A5FA", "#34D399", "#A3E635", "#CBD5E1", "#94A3B8"
     ]
 
     @Published var defaultSubtitleLang: String {
@@ -443,6 +441,12 @@ final class AppPreferences: ObservableObject {
     }
     @Published var subtitleColorHex: String {
         didSet { defaults.set(subtitleColorHex, forKey: "pref.subtitleColorHex") }
+    }
+    @Published var subtitleFontFamily: String {
+        didSet { defaults.set(subtitleFontFamily, forKey: "pref.subtitleFontFamily") }
+    }
+    @Published var lockScreenBackgroundPlayback: Bool {
+        didSet { defaults.set(lockScreenBackgroundPlayback, forKey: "pref.lockScreenBackgroundPlayback") }
     }
     @Published var subtitleStyle: SubtitleStyleMode {
         didSet { defaults.set(subtitleStyle.rawValue, forKey: "pref.subtitleStyle") }
@@ -557,8 +561,11 @@ final class AppPreferences: ObservableObject {
         self.defaultSubtitleLang = (savedSub == "en" || savedSub == "off") ? savedSub : "vi"
         let savedSubScale = ud.object(forKey: "pref.subtitleScale") as? Int ?? 100
         self.subtitleScale = min(max(savedSubScale, 60), 200)
-        let savedSubColor = ud.string(forKey: "pref.subtitleColorHex") ?? "#FFFFFF"
-        self.subtitleColorHex = Self.subtitleColorHexPresets.contains(where: { $0.caseInsensitiveCompare(savedSubColor) == .orderedSame }) ? savedSubColor.uppercased() : "#FFFFFF"
+        let savedSubColor = (ud.string(forKey: "pref.subtitleColorHex") ?? "#FFFFFF").trimmingCharacters(in: .whitespacesAndNewlines)
+        let validHex = savedSubColor.range(of: "^#[0-9A-Fa-f]{6}$", options: .regularExpression) != nil
+        self.subtitleColorHex = validHex ? savedSubColor.uppercased() : "#FFFFFF"
+        self.subtitleFontFamily = ud.string(forKey: "pref.subtitleFontFamily") ?? ""
+        self.lockScreenBackgroundPlayback = ud.object(forKey: "pref.lockScreenBackgroundPlayback") as? Bool ?? true
         self.subtitleStyle = SubtitleStyleMode(rawValue: ud.string(forKey: "pref.subtitleStyle") ?? "") ?? .outline
         self.subtitleBold = ud.object(forKey: "pref.subtitleBold") as? Bool ?? true
         self.subtitlePosition = SubtitlePositionMode(rawValue: ud.string(forKey: "pref.subtitlePosition") ?? "") ?? .mid
@@ -779,6 +786,7 @@ final class AppPreferences: ObservableObject {
         autoNextEpisode = true
         externalPlayer = .internalPlayer
         widgetFeedMode = .smart
+        lockScreenBackgroundPlayback = true
         volumeBoostPct = 100
         resetSubtitleDefaults()
     }
@@ -786,6 +794,7 @@ final class AppPreferences: ObservableObject {
     func resetSubtitleDefaults() {
         subtitleScale = 100
         subtitleColorHex = "#FFFFFF"
+        subtitleFontFamily = ""
         subtitleStyle = .outline
         subtitleBold = true
         subtitlePosition = .mid

@@ -3,6 +3,9 @@ import SwiftUI
 import UIKit
 import CryptoKit
 import ImageIO
+#if canImport(ActivityKit)
+import ActivityKit
+#endif
 
 private let widgetCrimson = Color(red: 0.98, green: 0.176, blue: 0.282)
 private let widgetBgColor = Color(red: 0.06, green: 0.06, blue: 0.07)
@@ -796,6 +799,329 @@ struct ManiFlixLatestOnlyWidget: Widget {
     }
 }
 
+struct ManiFlixStandByWidgetView: View {
+    let entry: ManiFlixWidgetEntry
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        Group {
+            if family == .systemSmall {
+                standBySmallView
+            } else if #available(iOS 16.0, *) {
+                accessoryView
+            } else {
+                standBySmallView
+            }
+        }
+        .redacted(reason: entry.isPlaceholder ? .placeholder : [])
+    }
+
+    private var primaryItem: WidgetFilmItem? {
+        entry.items.first
+    }
+
+    private var standBySmallView: some View {
+        let item = primaryItem
+        return Link(destination: item.map(deepLink(for:)) ?? URL(string: "maniflix://home")!) {
+            ZStack(alignment: .bottomLeading) {
+                Color.clear
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 4) {
+                        Text(item?.isResume == true ? "ĐANG XEM" : "MANIFLIX")
+                            .font(.system(size: 8.5, weight: .heavy))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(widgetCrimson.opacity(0.92))
+                            .cornerRadius(4)
+                        Spacer(minLength: 0)
+                    }
+                    Spacer(minLength: 0)
+                    Text(item?.title ?? "ManiFlix Cinema")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.white)
+                        .shadow(color: .black.opacity(0.85), radius: 3, x: 0, y: 1)
+                        .lineLimit(2)
+                    if let sub = item?.subtitle, !sub.isEmpty {
+                        Text(sub)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(Color(white: 0.85))
+                            .lineLimit(1)
+                    }
+                    if let prog = item?.progress {
+                        ProgressView(value: min(max(prog, 0), 1))
+                            .progressViewStyle(.linear)
+                            .tint(widgetCrimson)
+                            .background(Color.white.opacity(0.24))
+                            .cornerRadius(2)
+                            .scaleEffect(x: 1, y: 0.9, anchor: .center)
+                    }
+                }
+                .padding(11)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @available(iOS 16.0, *)
+    @ViewBuilder
+    private var accessoryView: some View {
+        let item = primaryItem
+        if family == .accessoryInline {
+            Text(item != nil ? "ManiFlix • \(item!.title)" : "ManiFlix Cinema")
+        } else {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 4) {
+                    Image(systemName: "play.tv.fill")
+                        .font(.system(size: 10, weight: .bold))
+                    Text("MANIFLIX")
+                        .font(.system(size: 10, weight: .heavy))
+                }
+                Text(item?.title ?? "Chưa có phim đang xem")
+                    .font(.system(size: 12, weight: .bold))
+                    .lineLimit(1)
+                if let sub = item?.subtitle, !sub.isEmpty {
+                    Text(sub)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                if let prog = item?.progress {
+                    ProgressView(value: min(max(prog, 0), 1))
+                        .progressViewStyle(.linear)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func deepLink(for item: WidgetFilmItem) -> URL {
+        let encoded = item.slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? item.slug
+        if encoded.isEmpty { return URL(string: "maniflix://home")! }
+        let suffix = item.isResume ? "?resume=1" : ""
+        return URL(string: "maniflix://movie/\(encoded)\(suffix)")!
+    }
+}
+
+struct ManiFlixStandByBackdrop: View {
+    let posterJPEG: Data?
+
+    var body: some View {
+        ZStack {
+            widgetBgColor
+            if let data = posterJPEG, let uiImg = UIImage(data: data) {
+                Image(uiImage: uiImg)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+            } else {
+                LinearGradient(
+                    colors: [Color(red: 0.25, green: 0.04, blue: 0.08), widgetBgColor],
+                    startPoint: .topTrailing,
+                    endPoint: .bottomLeading
+                )
+            }
+            LinearGradient(
+                colors: [Color.black.opacity(0.1), Color.black.opacity(0.45), Color.black.opacity(0.92)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+    }
+}
+
+struct ManiFlixStandByWidget: Widget {
+    let kind = "ManiFlixStandByWidget"
+
+    private var supportedStandByFamilies: [WidgetFamily] {
+        if #available(iOS 16.0, *) {
+            return [.systemSmall, .accessoryRectangular, .accessoryInline]
+        }
+        return [.systemSmall]
+    }
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: ManiFlixTimelineProvider(widgetKind: .smart)) { entry in
+            if #available(iOS 17.0, *) {
+                ManiFlixStandByWidgetView(entry: entry)
+                    .containerBackground(for: .widget) {
+                        ManiFlixStandByBackdrop(posterJPEG: entry.items.first?.posterJPEG)
+                    }
+            } else {
+                ManiFlixStandByWidgetView(entry: entry)
+                    .background(ManiFlixStandByBackdrop(posterJPEG: entry.items.first?.posterJPEG))
+            }
+        }
+        .configurationDisplayName("StandBy & Màn hình khóa")
+        .description("Hiển thị ảnh nền tràn viền phim đang xem trên StandBy (Clock) và Màn hình khóa.")
+        .supportedFamilies(supportedStandByFamilies)
+    }
+}
+
+#if !LEGACY_UI_DEFAULT && canImport(ActivityKit)
+@available(iOS 16.2, *)
+struct ManiFlixLiveActivityWidget: Widget {
+    private static let appGroupSuite = "group.bond.maniakov.maniflix"
+
+    private func loadSharedPoster(_ fileName: String?) -> UIImage? {
+        guard let name = fileName,
+              !name.isEmpty,
+              let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.appGroupSuite) else {
+            return nil
+        }
+        let url = container.appendingPathComponent(name)
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return UIImage(data: data)
+    }
+
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: ManiFlixNowPlayingAttributes.self) { context in
+            let safeDur = max(1, context.state.duration)
+            let safeCur = min(max(0, context.state.currentTime), safeDur)
+            let startDate = context.state.updatedAt.addingTimeInterval(-safeCur)
+            let endDate = startDate.addingTimeInterval(safeDur)
+            let ratio = min(max(safeCur / safeDur, 0), 1)
+            let poster = loadSharedPoster(context.attributes.posterFileName)
+
+            ZStack(alignment: .leading) {
+                if let img = poster {
+                    Image(uiImage: img)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+                        .overlay(
+                            LinearGradient(
+                                colors: [Color.black.opacity(0.75), Color.black.opacity(0.55), Color.black.opacity(0.88)],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                } else {
+                    LinearGradient(
+                        colors: [Color(red: 0.18, green: 0.05, blue: 0.08), Color(red: 0.06, green: 0.06, blue: 0.08)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                }
+
+                HStack(spacing: 12) {
+                    if let img = poster {
+                        Image(uiImage: img)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(width: 52, height: 68)
+                            .clipped()
+                            .cornerRadius(8)
+                    } else {
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(widgetCrimson.opacity(0.25))
+                            .frame(width: 52, height: 68)
+                            .overlay(
+                                Image(systemName: "film.fill")
+                                    .foregroundColor(widgetCrimson)
+                            )
+                    }
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 6) {
+                            Text(context.state.isPlaying ? "ĐANG PHÁT" : "TẠM DỪNG")
+                                .font(.system(size: 9, weight: .heavy))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(context.state.isPlaying ? widgetCrimson : Color.gray.opacity(0.55))
+                                .cornerRadius(4)
+                            Text("ManiFlix")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(Color(white: 0.78))
+                        }
+
+                        Text(context.attributes.movieTitle)
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+
+                        Text(context.state.episodeName)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundColor(Color(white: 0.8))
+                            .lineLimit(1)
+
+                        if context.state.isPlaying && endDate > Date() {
+                            ProgressView(timerInterval: startDate...endDate, countsDown: false) {
+                                EmptyView()
+                            } currentValueLabel: {
+                                EmptyView()
+                            }
+                            .tint(widgetCrimson)
+                        } else {
+                            ProgressView(value: ratio)
+                                .tint(widgetCrimson)
+                        }
+                    }
+                }
+                .padding(14)
+            }
+            .activityBackgroundTint(Color.black.opacity(0.85))
+            .activitySystemActionForegroundColor(.white)
+        } dynamicIsland: { context in
+            let safeDur = max(1, context.state.duration)
+            let safeCur = min(max(0, context.state.currentTime), safeDur)
+            let startDate = context.state.updatedAt.addingTimeInterval(-safeCur)
+            let endDate = startDate.addingTimeInterval(safeDur)
+
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    Text(context.state.isPlaying ? "ĐANG PHÁT" : "TẠM DỪNG")
+                        .font(.system(size: 9, weight: .heavy))
+                        .foregroundColor(widgetCrimson)
+                        .padding(.leading, 4)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    Text(context.state.episodeName)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(context.attributes.movieTitle)
+                            .font(.subheadline.weight(.bold))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                        if context.state.isPlaying && endDate > Date() {
+                            ProgressView(timerInterval: startDate...endDate, countsDown: false) {
+                                EmptyView()
+                            } currentValueLabel: {
+                                EmptyView()
+                            }
+                            .tint(widgetCrimson)
+                        } else {
+                            ProgressView(value: min(max(safeCur / safeDur, 0), 1))
+                                .tint(widgetCrimson)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+            } compactLeading: {
+                Image(systemName: context.state.isPlaying ? "play.fill" : "pause.fill")
+                    .font(.caption2)
+                    .foregroundColor(widgetCrimson)
+            } compactTrailing: {
+                Text(context.state.episodeName)
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+            } minimal: {
+                Image(systemName: "play.fill")
+                    .font(.caption2)
+                    .foregroundColor(widgetCrimson)
+            }
+        }
+    }
+}
+#endif
+
 @main
 struct ManiFlixWidgetsBundle: WidgetBundle {
     var body: some Widget {
@@ -803,5 +1129,9 @@ struct ManiFlixWidgetsBundle: WidgetBundle {
         ManiFlixContinueWidget()
         ManiFlixForYouWidget()
         ManiFlixLatestOnlyWidget()
+        ManiFlixStandByWidget()
+        #if !LEGACY_UI_DEFAULT && canImport(ActivityKit)
+        ManiFlixLiveActivityWidget()
+        #endif
     }
 }

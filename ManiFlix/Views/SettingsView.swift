@@ -197,6 +197,7 @@ struct SettingsView: View {
 
             Section("Trình phát") {
                 Toggle("Tự mở Picture in Picture", isOn: $prefs.autoPiP)
+                Toggle("Phát tiếp khi khóa màn hình", isOn: $prefs.lockScreenBackgroundPlayback)
                 Toggle("Tự xoay ngang khi xem", isOn: $prefs.autoRotateLandscape)
                 Toggle("Tự cắt đoạn quảng cáo", isOn: $prefs.autoCutAds)
                 Toggle("Tự chuyển tập tiếp theo", isOn: $prefs.autoNextEpisode)

@@ -129,7 +129,11 @@ final class PlayerEngine: NSObject, ObservableObject {
     private var promptAutoHideTask: Task<Void, Never>?
     private var shownPromptIds = Set<String>()
     private var endObserver: NSObjectProtocol?
+    private var backgroundObserver: NSObjectProtocol?
+    private var foregroundObserver: NSObjectProtocol?
+    private var hasDetachedLayerForBackground: Bool = false
     private var artworkImage: UIImage?
+    private var fillArtworkImage: UIImage?
     private var remoteCommandsConfigured = false
     private var usingCleanSource = true
     private var didFailoverThisEpisode = false
@@ -174,8 +178,52 @@ final class PlayerEngine: NSObject, ObservableObject {
         AudioSpatialEngine.shared.configureAudioSession()
         configurePiPController()
         configureRemoteCommands()
+        configureBackgroundLifecycleObservers()
         preloadPosterArtwork()
         loadCurrentEpisode()
+    }
+
+    deinit {
+        if let bgObs = backgroundObserver { NotificationCenter.default.removeObserver(bgObs) }
+        if let fgObs = foregroundObserver { NotificationCenter.default.removeObserver(fgObs) }
+        if let endObs = endObserver { NotificationCenter.default.removeObserver(endObs) }
+    }
+
+    private func configureBackgroundLifecycleObservers() {
+        backgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self else { return }
+                if AppPreferences.shared.lockScreenBackgroundPlayback && !self.isPiPActive && self.isPlaying {
+                    self.hasDetachedLayerForBackground = true
+                    self.playerLayer.player = nil
+                    self.updateNowPlayingInfo(syncActivity: true)
+                } else if !self.isPiPActive && self.isPlaying {
+                    self.player.pause()
+                    self.isPlaying = false
+                    self.updateNowPlayingInfo(syncActivity: true)
+                }
+            }
+        }
+
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self else { return }
+                if self.hasDetachedLayerForBackground || self.playerLayer.player !== self.player {
+                    self.hasDetachedLayerForBackground = false
+                    self.playerLayer.player = self.player
+                    self.syncVideoGravity()
+                }
+                self.updateNowPlayingInfo(syncActivity: self.isPlaying)
+            }
+        }
     }
 
     var currentEpisode: EpisodeItem? {
@@ -323,9 +371,24 @@ final class PlayerEngine: NSObject, ObservableObject {
             return
         }
 
+        let isServerPrewrapped = rawM3U8.contains("/api/hls-master/")
+            || rawM3U8.contains("/api/ani-master/")
+            || rawM3U8.contains("/api/hls-src/")
+            || rawM3U8.contains("/api/clean-m3u8")
         let isVsmov = rawM3U8.contains("#vsmov.m3u8")
         let resolvedURL: URL?
-        if useClean, let clean = ManiFlixAPI.shared.cleanM3U8URL(from: rawM3U8) {
+        if isServerPrewrapped, var comps = URLComponents(string: rawM3U8) {
+            var q = comps.queryItems ?? []
+            if !q.contains(where: { $0.name == "sub" }) {
+                q.append(URLQueryItem(name: "sub", value: AppPreferences.shared.defaultSubtitleLang))
+            }
+            if !useClean && !q.contains(where: { $0.name == "ap" }) {
+                q.append(URLQueryItem(name: "ap", value: "1"))
+            }
+            comps.queryItems = q
+            resolvedURL = comps.url
+            currentSourceLabel = useClean ? "Trực tiếp" : "Dự phòng (Proxy)"
+        } else if useClean, let clean = ManiFlixAPI.shared.cleanM3U8URL(from: rawM3U8) {
             resolvedURL = clean
             currentSourceLabel = "Chuẩn"
         } else if isVsmov {
@@ -345,13 +408,13 @@ final class PlayerEngine: NSObject, ObservableObject {
         activeStreamURL = url.absoluteString
         let asset = AVURLAsset(url: url, options: [
             "AVURLAssetHTTPHeaderFieldsKey": [
-                "User-Agent": "ManiFlix/3.2.0 (iPhone; iOS 18.0)"
+                "User-Agent": "ManiFlix/3.2.1 (iPhone; iOS 18.0)"
             ]
         ])
         let item = AVPlayerItem(asset: asset)
         AudioSpatialEngine.shared.applySettings(to: item, player: player)
         applySubtitleStyle(to: item)
-        item.preferredForwardBufferDuration = 12
+        item.preferredForwardBufferDuration = 8
         player.automaticallyWaitsToMinimizeStalling = true
 
         player.replaceCurrentItem(with: item)
@@ -359,7 +422,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         player.play()
         player.rate = playbackRate
         isPlaying = true
-        updateNowPlayingInfo()
+        updateNowPlayingInfo(syncActivity: true)
 
         scheduleFailoverWatchdog(for: ep)
     }
@@ -475,7 +538,7 @@ final class PlayerEngine: NSObject, ObservableObject {
                     }
                     self.applySubtitleStyle(to: observedItem)
                     AudioSpatialEngine.shared.applyVolumeBoost(to: observedItem, player: self.player)
-                    self.updateNowPlayingInfo()
+                    self.updateNowPlayingInfo(syncActivity: true)
                 case .failed:
                     let desc = observedItem.error?.localizedDescription ?? "Không tải được luồng phát"
                     if let ep = self.currentEpisode {
@@ -596,6 +659,9 @@ final class PlayerEngine: NSObject, ObservableObject {
             kCMTextMarkupAttribute_BoldStyle as String: (prefs.subtitleBold ? kCFBooleanTrue! : kCFBooleanFalse!),
             kCMTextMarkupAttribute_OrthogonalLinePositionPercentageRelativeToWritingDirection as String: verticalPct
         ]
+        if !prefs.subtitleFontFamily.isEmpty {
+            attrs[kCMTextMarkupAttribute_FontFamilyName as String] = prefs.subtitleFontFamily
+        }
 
         switch prefs.subtitleStyle {
         case .outline:
@@ -743,7 +809,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         guard sec > 5, duration > 10 else { return }
         if abs(sec - lastSavedProgressTimestamp) >= 12 {
             lastSavedProgressTimestamp = sec
-            updateNowPlayingInfo()
+            updateNowPlayingInfo(syncActivity: true)
             let epName = currentEpisode?.name ?? "Tập \(episodeIndex + 1)"
             Task {
                 await AppState.shared.recordProgress(
@@ -818,30 +884,65 @@ final class PlayerEngine: NSObject, ObservableObject {
         guard let url = movie.displayPosterURL else { return }
         if let cached = ImageCacheStore.shared.image(for: url) {
             self.artworkImage = cached
-            updateNowPlayingInfo()
+            self.fillArtworkImage = Self.makeSquareFillArtwork(from: cached, size: 1024)
+            updateNowPlayingInfo(syncActivity: isPlaying)
             return
         }
         Task {
             if let (data, _) = try? await URLSession.shared.data(from: url),
                let img = UIImage(data: data) {
                 self.artworkImage = img
-                self.updateNowPlayingInfo()
+                self.fillArtworkImage = Self.makeSquareFillArtwork(from: img, size: 1024)
+                self.updateNowPlayingInfo(syncActivity: self.isPlaying)
             }
         }
     }
 
-    private func updateNowPlayingInfo() {
+    private static func makeSquareFillArtwork(from image: UIImage, size: CGFloat = 1024) -> UIImage {
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1.0
+        format.opaque = true
+        let targetSize = CGSize(width: size, height: size)
+        let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
+        return renderer.image { ctx in
+            UIColor.black.setFill()
+            ctx.fill(CGRect(origin: .zero, size: targetSize))
+            let imgSize = image.size
+            guard imgSize.width > 0, imgSize.height > 0 else { return }
+            let scale = max(size / imgSize.width, size / imgSize.height)
+            let drawW = imgSize.width * scale
+            let drawH = imgSize.height * scale
+            let drawX = (size - drawW) * 0.5
+            let drawY = drawH > size ? (size - drawH) * 0.25 : (size - drawH) * 0.5
+            image.draw(in: CGRect(x: drawX, y: drawY, width: drawW, height: drawH))
+        }
+    }
+
+    private func updateNowPlayingInfo(syncActivity: Bool = false) {
+        let epTitle = currentEpisode?.name ?? "ManiFlix"
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: movie.name,
-            MPMediaItemPropertyAlbumTitle: currentEpisode?.name ?? "",
+            MPMediaItemPropertyArtist: epTitle,
+            MPMediaItemPropertyAlbumTitle: epTitle,
+            MPMediaItemPropertyMediaType: MPMediaType.movie.rawValue,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime,
             MPMediaItemPropertyPlaybackDuration: duration,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? playbackRate : 0.0
         ]
-        if let img = artworkImage {
+        if let img = fillArtworkImage ?? artworkImage {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        if syncActivity {
+            LiveActivityManager.shared.startOrUpdate(
+                movieTitle: movie.name,
+                episodeName: epTitle,
+                currentTime: currentTime,
+                duration: duration,
+                isPlaying: isPlaying,
+                posterImage: fillArtworkImage ?? artworkImage
+            )
+        }
     }
 
     func togglePlayPause() {
@@ -870,7 +971,7 @@ final class PlayerEngine: NSObject, ObservableObject {
             player.rate = playbackRate
             isPlaying = true
         }
-        updateNowPlayingInfo()
+        updateNowPlayingInfo(syncActivity: true)
         Haptics.impact(.light)
     }
 
@@ -891,7 +992,7 @@ final class PlayerEngine: NSObject, ObservableObject {
             }
             evaluateAdAndIntroMarkers(at: clamped)
         }
-        updateNowPlayingInfo()
+        updateNowPlayingInfo(syncActivity: true)
     }
 
     func seekRelative(_ delta: Double) {
@@ -903,7 +1004,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         if isPlaying {
             player.rate = rate
         }
-        updateNowPlayingInfo()
+        updateNowPlayingInfo(syncActivity: true)
         showToast("Tốc độ \(String(format: "%.2g", rate))x")
     }
 
@@ -1017,6 +1118,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         pipPossibleObserver = nil
         player.replaceCurrentItem(with: nil)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        LiveActivityManager.shared.endAll()
     }
 
     private func cleanupObservers() {

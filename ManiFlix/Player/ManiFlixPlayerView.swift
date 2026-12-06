@@ -2,6 +2,7 @@ import SwiftUI
 import AVFoundation
 import AVKit
 import MediaPlayer
+import UniformTypeIdentifiers
 
 enum OrientationController {
     static var isLargeScreenDevice: Bool {
@@ -1273,7 +1274,12 @@ struct ManiFlixPlayerView: View {
                 endPoint: .bottomTrailing
             )
             Text("ManiFlix — Xem phim mượt mà")
-                .font(.system(size: min(max(fontSize, 10), 26), weight: prefs.subtitleBold ? .bold : .regular))
+                .font(
+                    prefs.subtitleFontFamily.isEmpty
+                        ? .system(size: min(max(fontSize, 10), 26), weight: prefs.subtitleBold ? .bold : .regular)
+                        : .custom(prefs.subtitleFontFamily, size: min(max(fontSize, 10), 26))
+                )
+                .fontWeight(prefs.subtitleBold ? .bold : .regular)
                 .foregroundColor(textColor)
                 .shadow(
                     color: prefs.subtitleStyle == .outline ? .black : (prefs.subtitleStyle == .shadow ? .black.opacity(0.9) : .clear),
@@ -1296,130 +1302,321 @@ struct ManiFlixPlayerView: View {
 
     @ViewBuilder
     private var subtitleCustomizationControls: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Cỡ chữ phụ đề")
-                Spacer()
-                Text("\(prefs.subtitleScale)%")
-                    .foregroundColor(.secondary)
-                    .monospacedDigit()
-            }
-            Slider(
-                value: Binding(
-                    get: { Double(prefs.subtitleScale) },
-                    set: { next in
-                        prefs.subtitleScale = Int(next.rounded())
-                        engine.applySubtitleStyle()
-                    }
-                ),
-                in: 60...200,
-                step: 5
-            )
-            .tint(prefs.currentAccentColor)
-        }
+        SubtitleCustomizationSectionView(engine: engine)
+    }
 
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Màu chữ")
-                .font(.subheadline)
-            HStack(spacing: 14) {
-                ForEach(AppPreferences.subtitleColorHexPresets, id: \.self) { hex in
-                    let selected = prefs.subtitleColorHex.caseInsensitiveCompare(hex) == .orderedSame
+    private struct SubtitleCustomizationSectionView: View {
+        @ObservedObject var engine: PlayerEngine
+        @ObservedObject private var prefs = AppPreferences.shared
+        @ObservedObject private var fontManager = CustomFontManager.shared
+
+        @State private var showFontImportChoice = false
+        @State private var showFontUrlSheet = false
+        @State private var showFontFileImporter = false
+        @State private var fontUrlInput = ""
+        @State private var fontStatusMessage: String?
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Cỡ chữ phụ đề")
+                    Spacer()
+                    Text("\(prefs.subtitleScale)%")
+                        .foregroundColor(.secondary)
+                        .monospacedDigit()
+                }
+                Slider(
+                    value: Binding(
+                        get: { Double(prefs.subtitleScale) },
+                        set: { next in
+                            prefs.subtitleScale = Int(next.rounded())
+                            engine.applySubtitleStyle()
+                        }
+                    ),
+                    in: 60...200,
+                    step: 5
+                )
+                .tint(prefs.currentAccentColor)
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Màu chữ")
+                        .font(.subheadline)
+                    Spacer()
+                    ColorPicker(
+                        "",
+                        selection: Binding(
+                            get: { Color(hex: prefs.subtitleColorHex) },
+                            set: { newCol in
+                                prefs.subtitleColorHex = newCol.toHexString()
+                                engine.applySubtitleStyle()
+                            }
+                        ),
+                        supportsOpacity: false
+                    )
+                    .labelsHidden()
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 10) {
+                    ForEach(AppPreferences.subtitleColorHexPresets, id: \.self) { hex in
+                        let selected = prefs.subtitleColorHex.caseInsensitiveCompare(hex) == .orderedSame
+                        Button {
+                            prefs.subtitleColorHex = hex
+                            engine.applySubtitleStyle()
+                            Haptics.impact(.light)
+                        } label: {
+                            ZStack {
+                                Circle()
+                                    .fill(Color(hex: hex))
+                                    .frame(width: 26, height: 26)
+                                    .overlay(
+                                        Circle()
+                                            .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
+                                    )
+                                if selected {
+                                    Circle()
+                                        .strokeBorder(prefs.currentAccentColor, lineWidth: 2.5)
+                                        .frame(width: 33, height: 33)
+                                }
+                            }
+                            .frame(height: 34)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Phông chữ")
+                        .font(.subheadline)
+                    Spacer()
+                    if fontManager.isImporting {
+                        ProgressView().scaleEffect(0.75)
+                    }
                     Button {
-                        prefs.subtitleColorHex = hex
-                        engine.applySubtitleStyle()
+                        showFontImportChoice = true
                         Haptics.impact(.light)
                     } label: {
-                        ZStack {
-                            Circle()
-                                .fill(Color(hex: hex))
-                                .frame(width: 28, height: 28)
-                                .overlay(
-                                    Circle()
-                                        .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
+                        Image(systemName: "link")
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(.white)
+                            .frame(width: 28, height: 28)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(Color.white.opacity(0.12))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(CustomFontManager.builtInFonts, id: \.family) { item in
+                            let selected = prefs.subtitleFontFamily == item.family
+                            Button {
+                                prefs.subtitleFontFamily = item.family
+                                engine.applySubtitleStyle()
+                                Haptics.impact(.light)
+                            } label: {
+                                Text(item.title)
+                                    .font(item.family.isEmpty ? .caption.weight(.semibold) : .custom(item.family, size: 12))
+                                    .foregroundColor(selected ? ManiFlixTheme.accentInkColor : .white)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(selected ? prefs.currentAccentColor : Color.white.opacity(0.08))
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        ForEach(fontManager.customFonts) { cf in
+                            let selected = prefs.subtitleFontFamily == cf.familyName
+                            Button {
+                                prefs.subtitleFontFamily = cf.familyName
+                                engine.applySubtitleStyle()
+                                Haptics.impact(.light)
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Text(cf.displayName)
+                                        .font(.custom(cf.familyName, size: 12))
+                                }
+                                .foregroundColor(selected ? ManiFlixTheme.accentInkColor : .white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(selected ? prefs.currentAccentColor : Color.white.opacity(0.12))
                                 )
-                            if selected {
-                                Circle()
-                                    .strokeBorder(prefs.currentAccentColor, lineWidth: 2.5)
-                                    .frame(width: 35, height: 35)
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button(role: .destructive) {
+                                    fontManager.deleteFont(cf)
+                                    engine.applySubtitleStyle()
+                                } label: {
+                                    Label("Xóa phông chữ này", systemImage: "trash")
+                                }
                             }
                         }
                     }
-                    .buttonStyle(.plain)
+                    .padding(.vertical, 2)
                 }
-                Spacer()
-            }
-            .padding(.vertical, 2)
-        }
 
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Kiểu nền & viền")
-                .font(.subheadline)
-            HStack(spacing: 6) {
-                ForEach(SubtitleStyleMode.allCases) { styleMode in
-                    let selected = (prefs.subtitleStyle == styleMode)
-                    Button {
-                        prefs.subtitleStyle = styleMode
-                        engine.applySubtitleStyle()
-                        Haptics.impact(.light)
-                    } label: {
-                        Text(styleMode.title(prefs.uiLanguage))
-                            .font(.caption.weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .foregroundColor(selected ? ManiFlixTheme.accentInkColor : .white)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(selected ? prefs.currentAccentColor : Color.white.opacity(0.08))
-                            )
+                if let msg = fontStatusMessage, !msg.isEmpty {
+                    Text(msg)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+            .confirmationDialog("Thêm phông chữ phụ đề", isPresented: $showFontImportChoice, titleVisibility: .visible) {
+                Button("Dán link font (URL)") {
+                    fontUrlInput = ""
+                    showFontUrlSheet = true
+                }
+                Button("Tải file font lên") {
+                    showFontFileImporter = true
+                }
+                Button("Hủy", role: .cancel) {}
+            }
+            .sheet(isPresented: $showFontUrlSheet) {
+                NavigationView {
+                    Form {
+                        Section(footer: Text("Hỗ trợ link Google Fonts, tệp .ttf / .otf / .woff / .woff2, CSS, GitHub, Dropbox hoặc Google Drive.")) {
+                            TextField("https://fonts.google.com/specimen/...", text: $fontUrlInput)
+                                .keyboardType(.URL)
+                                .autocapitalization(.none)
+                                .disableAutocorrection(true)
+                        }
+                        Section {
+                            Button {
+                                let target = fontUrlInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                                showFontUrlSheet = false
+                                Task {
+                                    do {
+                                        let added = try await fontManager.importFont(fromRemoteURL: target)
+                                        engine.applySubtitleStyle()
+                                        fontStatusMessage = "Đã nạp font: \(added.displayName)"
+                                        engine.showToast("Đã áp dụng font \(added.displayName)")
+                                    } catch {
+                                        fontStatusMessage = error.localizedDescription
+                                        engine.showToast(error.localizedDescription)
+                                    }
+                                }
+                            } label: {
+                                Text("Tải và áp dụng")
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                                    .fontWeight(.semibold)
+                            }
+                            .disabled(fontUrlInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
                     }
-                    .buttonStyle(.plain)
+                    .navigationTitle("Nhập link font")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Đóng") { showFontUrlSheet = false }
+                        }
+                    }
+                }
+                .preferredColorScheme(.dark)
+            }
+            .fileImporter(
+                isPresented: $showFontFileImporter,
+                allowedContentTypes: [.font, .item],
+                allowsMultipleSelection: false
+            ) { result in
+                switch result {
+                case .success(let urls):
+                    guard let fileUrl = urls.first else { return }
+                    Task {
+                        do {
+                            let added = try await fontManager.importFont(fromFileURL: fileUrl)
+                            engine.applySubtitleStyle()
+                            fontStatusMessage = "Đã nạp font: \(added.displayName)"
+                            engine.showToast("Đã áp dụng font \(added.displayName)")
+                        } catch {
+                            fontStatusMessage = error.localizedDescription
+                            engine.showToast(error.localizedDescription)
+                        }
+                    }
+                case .failure(let err):
+                    fontStatusMessage = err.localizedDescription
                 }
             }
-        }
 
-        Toggle("Chữ đậm (Bold)", isOn: Binding(
-            get: { prefs.subtitleBold },
-            set: { next in
-                prefs.subtitleBold = next
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Kiểu nền & viền")
+                    .font(.subheadline)
+                HStack(spacing: 6) {
+                    ForEach(SubtitleStyleMode.allCases) { styleMode in
+                        let selected = (prefs.subtitleStyle == styleMode)
+                        Button {
+                            prefs.subtitleStyle = styleMode
+                            engine.applySubtitleStyle()
+                            Haptics.impact(.light)
+                        } label: {
+                            Text(styleMode.title(prefs.uiLanguage))
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .foregroundColor(selected ? ManiFlixTheme.accentInkColor : .white)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(selected ? prefs.currentAccentColor : Color.white.opacity(0.08))
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            Toggle("Chữ đậm (Bold)", isOn: Binding(
+                get: { prefs.subtitleBold },
+                set: { next in
+                    prefs.subtitleBold = next
+                    engine.applySubtitleStyle()
+                    Haptics.impact(.light)
+                }
+            ))
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Vị trí dọc")
+                    .font(.subheadline)
+                HStack(spacing: 6) {
+                    ForEach(SubtitlePositionMode.allCases) { pos in
+                        let selected = (prefs.subtitlePosition == pos)
+                        Button {
+                            prefs.subtitlePosition = pos
+                            engine.applySubtitleStyle()
+                            Haptics.impact(.light)
+                        } label: {
+                            Text(pos.title(prefs.uiLanguage))
+                                .font(.caption.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .foregroundColor(selected ? ManiFlixTheme.accentInkColor : .white)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(selected ? prefs.currentAccentColor : Color.white.opacity(0.08))
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            Button(role: .destructive) {
+                prefs.resetSubtitleDefaults()
                 engine.applySubtitleStyle()
                 Haptics.impact(.light)
+            } label: {
+                Label("Đặt lại phụ đề mặc định", systemImage: "arrow.counterclockwise")
             }
-        ))
-
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Vị trí dọc")
-                .font(.subheadline)
-            HStack(spacing: 6) {
-                ForEach(SubtitlePositionMode.allCases) { pos in
-                    let selected = (prefs.subtitlePosition == pos)
-                    Button {
-                        prefs.subtitlePosition = pos
-                        engine.applySubtitleStyle()
-                        Haptics.impact(.light)
-                    } label: {
-                        Text(pos.title(prefs.uiLanguage))
-                            .font(.caption.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .foregroundColor(selected ? ManiFlixTheme.accentInkColor : .white)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(selected ? prefs.currentAccentColor : Color.white.opacity(0.08))
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-
-        Button(role: .destructive) {
-            prefs.resetSubtitleDefaults()
-            engine.applySubtitleStyle()
-            Haptics.impact(.light)
-        } label: {
-            Label("Đặt lại phụ đề mặc định", systemImage: "arrow.counterclockwise")
         }
     }
 
