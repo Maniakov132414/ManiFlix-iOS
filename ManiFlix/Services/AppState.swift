@@ -133,7 +133,7 @@ final class AppState: ObservableObject {
         do {
             let me = try await ManiFlixAPI.shared.fetchMe(token: authToken)
             self.currentUser = me.user
-            if let themeCfg = me.user?.themeConfig {
+            if let themeCfg = me.user?.themeConfig ?? me.themeConfig {
                 AppPreferences.shared.applyServerTheme(themeCfg)
             }
             await refreshLibrary()
@@ -176,8 +176,9 @@ final class AppState: ObservableObject {
         do {
             try await ManiFlixAPI.shared.saveUserTheme(
                 token: authToken,
-                presetId: prefs.activeThemePresetId,
-                accent: prefs.customAccentHex,
+                presetId: prefs.effectivePresetIdForSync,
+                accent: prefs.effectiveAccentHexForSync,
+                accent2: prefs.effectiveAccent2HexForSync,
                 bg: prefs.effectiveBgHexForSync,
                 surface: prefs.effectiveSurfaceHexForSync
             )

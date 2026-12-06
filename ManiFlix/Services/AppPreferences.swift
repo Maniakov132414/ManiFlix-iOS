@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import Combine
+import UIKit
 
 enum ThemeMode: String, CaseIterable, Identifiable {
     case system
@@ -30,22 +31,95 @@ enum ThemeMode: String, CaseIterable, Identifiable {
     }
 }
 
+struct ThemePalette: Hashable {
+    let accentHex: String
+    let accent2Hex: String
+    let bgHex: String
+    let surfaceHex: String
+}
+
 struct ThemePreset: Identifiable, Hashable {
     let id: String
     let name: String
-    let mode: ThemeMode
-    let accentHex: String
-    let bgHex: String
-    let surfaceHex: String
+    let dark: ThemePalette
+    let light: ThemePalette
+
+    var accentHex: String { dark.accentHex }
+    var accent2Hex: String { dark.accent2Hex }
+    var bgHex: String { dark.bgHex }
+    var surfaceHex: String { dark.surfaceHex }
+
+    func palette(isLight: Bool) -> ThemePalette {
+        isLight ? light : dark
+    }
 
     static let presets: [ThemePreset] = [
-        ThemePreset(id: "crimson_violet", name: "ManiFlix Mặc Định", mode: .dark, accentHex: "#e11d48", bgHex: "#0b0f19", surfaceHex: "#0f172a"),
-        ThemePreset(id: "netflix_oled", name: "Rạp Đen OLED", mode: .oled, accentHex: "#e50914", bgHex: "#050507", surfaceHex: "#0d0d12"),
-        ThemePreset(id: "midnight_indigo", name: "Đêm Xanh Indigo", mode: .custom, accentHex: "#5e5ce6", bgHex: "#0b1020", surfaceHex: "#151c32"),
-        ThemePreset(id: "emerald_aurora", name: "Lục Bảo Cực Quang", mode: .custom, accentHex: "#10b981", bgHex: "#06120f", surfaceHex: "#0b1d19"),
-        ThemePreset(id: "cyber_rose", name: "Cyberpunk Rose", mode: .custom, accentHex: "#ff2d55", bgHex: "#140818", surfaceHex: "#221029"),
-        ThemePreset(id: "pure_light", name: "Trắng Tinh Khôi", mode: .light, accentHex: "#e11d48", bgHex: "#f4f5f8", surfaceHex: "#ffffff")
+        ThemePreset(
+            id: "noir_obsidian",
+            name: "Editorial Noir",
+            dark: ThemePalette(accentHex: "#e5482e", accent2Hex: "#f25a40", bgHex: "#0a0a0c", surfaceHex: "#121216"),
+            light: ThemePalette(accentHex: "#d9381e", accent2Hex: "#b91c1c", bgHex: "#f5f2eb", surfaceHex: "#ffffff")
+        ),
+        ThemePreset(
+            id: "noir_crimson",
+            name: "Noir Crimson",
+            dark: ThemePalette(accentHex: "#f43f5e", accent2Hex: "#fb7185", bgHex: "#0b080b", surfaceHex: "#151015"),
+            light: ThemePalette(accentHex: "#e11d48", accent2Hex: "#be123c", bgHex: "#fdf2f4", surfaceHex: "#ffffff")
+        ),
+        ThemePreset(
+            id: "noir_oled",
+            name: "Cinema OLED",
+            dark: ThemePalette(accentHex: "#f97316", accent2Hex: "#fb923c", bgHex: "#000000", surfaceHex: "#0a0a0c"),
+            light: ThemePalette(accentHex: "#ea580c", accent2Hex: "#c2410c", bgHex: "#fafaf9", surfaceHex: "#ffffff")
+        ),
+        ThemePreset(
+            id: "noir_matcha",
+            name: "Matcha Noir",
+            dark: ThemePalette(accentHex: "#34d399", accent2Hex: "#10b981", bgHex: "#090e0b", surfaceHex: "#111a14"),
+            light: ThemePalette(accentHex: "#059669", accent2Hex: "#047857", bgHex: "#f0f7f2", surfaceHex: "#ffffff")
+        ),
+        ThemePreset(
+            id: "noir_indigo",
+            name: "Midnight Noir",
+            dark: ThemePalette(accentHex: "#6366f1", accent2Hex: "#818cf8", bgHex: "#090b12", surfaceHex: "#111522"),
+            light: ThemePalette(accentHex: "#4f46e5", accent2Hex: "#4338ca", bgHex: "#f3f5fc", surfaceHex: "#ffffff")
+        ),
+        ThemePreset(
+            id: "noir_backrooms",
+            name: "Backrooms (Level 0)",
+            dark: ThemePalette(accentHex: "#d4b84a", accent2Hex: "#a1862a", bgHex: "#15130b", surfaceHex: "#1f1c11"),
+            light: ThemePalette(accentHex: "#9e7614", accent2Hex: "#7a5a0d", bgHex: "#e6dcad", surfaceHex: "#efe7c2")
+        )
     ]
+
+    static func canonicalPresetId(from rawId: String?) -> (presetId: String, forceLight: Bool?) {
+        guard let raw = rawId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !raw.isEmpty else {
+            return ("noir_obsidian", nil)
+        }
+        switch raw {
+        case "noir_obsidian", "crimson_violet", "apple-dark", "system":
+            return ("noir_obsidian", nil)
+        case "pure_light", "pure-light":
+            return ("noir_obsidian", true)
+        case "noir_crimson", "cyber_rose":
+            return ("noir_crimson", nil)
+        case "noir_oled", "netflix_oled", "oled":
+            return ("noir_oled", nil)
+        case "noir_matcha", "emerald_aurora":
+            return ("noir_matcha", nil)
+        case "noir_indigo", "midnight_indigo":
+            return ("noir_indigo", nil)
+        case "noir_backrooms", "backrooms":
+            return ("noir_backrooms", nil)
+        default:
+            return (raw, nil)
+        }
+    }
+
+    static func find(_ id: String?) -> ThemePreset? {
+        let mapped = canonicalPresetId(from: id).presetId
+        return presets.first(where: { $0.id == mapped })
+    }
 }
 
 enum SpatialAudioMode: String, CaseIterable, Identifiable {
@@ -172,14 +246,21 @@ final class AppPreferences: ObservableObject {
             guard !isSyncingTheme else { return }
             isSyncingTheme = true
             oledBlackEnabled = (themeMode == .oled)
-            switch themeMode {
-            case .system: activeThemePresetId = "system"
-            case .light: activeThemePresetId = "pure-light"
-            case .dark: activeThemePresetId = "apple-dark"
-            case .oled: activeThemePresetId = "oled"
-            case .custom:
-                if ["system", "pure-light", "apple-dark", "oled"].contains(activeThemePresetId) {
-                    activeThemePresetId = "custom"
+            if themeMode == .custom {
+                activeThemePresetId = "custom"
+            } else {
+                let preset = ThemePreset.find(activeThemePresetId) ?? ThemePreset.presets[0]
+                activeThemePresetId = preset.id
+                let useLight = (themeMode == .light) || (themeMode == .system && UITraitCollection.current.userInterfaceStyle == .light)
+                let pal = preset.palette(isLight: useLight)
+                customAccentHex = pal.accentHex
+                customAccent2Hex = pal.accent2Hex
+                if themeMode == .oled {
+                    customBgHex = "#000000"
+                    customSurfaceHex = "#0a0a0c"
+                } else {
+                    customBgHex = pal.bgHex
+                    customSurfaceHex = pal.surfaceHex
                 }
             }
             isSyncingTheme = false
@@ -192,10 +273,22 @@ final class AppPreferences: ObservableObject {
             isSyncingTheme = true
             if oledBlackEnabled {
                 themeMode = .oled
-                activeThemePresetId = "oled"
+                let preset = ThemePreset.find(activeThemePresetId) ?? ThemePreset.presets[0]
+                let pal = preset.dark
+                customAccentHex = pal.accentHex
+                customAccent2Hex = pal.accent2Hex
+                customBgHex = "#000000"
+                customSurfaceHex = "#0a0a0c"
+                activeThemePresetId = preset.id
             } else if themeMode == .oled {
                 themeMode = .dark
-                activeThemePresetId = "apple-dark"
+                let preset = ThemePreset.find(activeThemePresetId) ?? ThemePreset.presets[0]
+                let pal = preset.dark
+                customAccentHex = pal.accentHex
+                customAccent2Hex = pal.accent2Hex
+                customBgHex = pal.bgHex
+                customSurfaceHex = pal.surfaceHex
+                activeThemePresetId = preset.id
             }
             isSyncingTheme = false
         }
@@ -210,6 +303,9 @@ final class AppPreferences: ObservableObject {
                 isSyncingTheme = false
             }
         }
+    }
+    @Published var customAccent2Hex: String {
+        didSet { defaults.set(customAccent2Hex, forKey: "pref.customAccent2Hex") }
     }
     @Published var customBgHex: String {
         didSet { defaults.set(customBgHex, forKey: "pref.customBgHex") }
@@ -229,6 +325,7 @@ final class AppPreferences: ObservableObject {
             guard !isSyncingTheme else { return }
             isSyncingTheme = true
             customAccentHex = accentPreset.hexString
+            customAccent2Hex = accentPreset.hexString
             isSyncingTheme = false
         }
     }
@@ -311,7 +408,7 @@ final class AppPreferences: ObservableObject {
         let defaultThemeMode: ThemeMode = .system
         #endif
 
-        let resolvedMode: ThemeMode
+        var resolvedMode: ThemeMode
         if let savedMode = ud.string(forKey: "pref.themeMode"),
            let parsed = ThemeMode(rawValue: savedMode) {
             resolvedMode = parsed
@@ -321,19 +418,41 @@ final class AppPreferences: ObservableObject {
             resolvedMode = defaultThemeMode
         }
 
+        let rawPresetId = ud.string(forKey: "pref.activeThemePresetId")
+        let mappedPreset = ThemePreset.canonicalPresetId(from: rawPresetId)
+        if mappedPreset.forceLight == true {
+            resolvedMode = .light
+        }
+        let resolvedPresetId: String
+        if resolvedMode == .custom && (rawPresetId == "custom" || rawPresetId == nil) {
+            resolvedPresetId = "custom"
+        } else if let matchedPreset = ThemePreset.find(mappedPreset.presetId) {
+            resolvedPresetId = matchedPreset.id
+        } else {
+            resolvedPresetId = (resolvedMode == .oled) ? "noir_oled" : "noir_obsidian"
+        }
+
+        let activePresetObj = ThemePreset.find(resolvedPresetId) ?? ThemePreset.presets[0]
+        let useLightDefault = (resolvedMode == .light) || (resolvedMode == .system && UITraitCollection.current.userInterfaceStyle == .light)
+        let basePalette = activePresetObj.palette(isLight: useLightDefault)
+
         let savedAccentPreset = AccentPreset(rawValue: ud.string(forKey: "pref.accentPreset") ?? "") ?? .crimson
-        let savedAccentHex = ud.string(forKey: "pref.customAccentHex") ?? savedAccentPreset.hexString
-        let savedBgHex = ud.string(forKey: "pref.customBgHex") ?? "#121214"
-        let savedSurfaceHex = ud.string(forKey: "pref.customSurfaceHex") ?? "#1C1C1E"
-        let savedPresetId = ud.string(forKey: "pref.activeThemePresetId") ?? (resolvedMode == .oled ? "oled" : (resolvedMode == .system ? "system" : "apple-dark"))
+        let hasLegacyOnlyDefaults = rawPresetId != nil && ThemePreset.presets.allSatisfy { $0.id != rawPresetId } && rawPresetId != "custom"
+        let savedAccentHex = hasLegacyOnlyDefaults ? basePalette.accentHex : (ud.string(forKey: "pref.customAccentHex") ?? basePalette.accentHex)
+        let savedAccent2Hex = hasLegacyOnlyDefaults ? basePalette.accent2Hex : (ud.string(forKey: "pref.customAccent2Hex") ?? basePalette.accent2Hex)
+        let defaultBg = resolvedMode == .oled ? "#000000" : basePalette.bgHex
+        let defaultSurface = resolvedMode == .oled ? "#0a0a0c" : basePalette.surfaceHex
+        let savedBgHex = hasLegacyOnlyDefaults ? defaultBg : (ud.string(forKey: "pref.customBgHex") ?? defaultBg)
+        let savedSurfaceHex = hasLegacyOnlyDefaults ? defaultSurface : (ud.string(forKey: "pref.customSurfaceHex") ?? defaultSurface)
 
         self.glassStyle = GlassUIStyle(rawValue: ud.string(forKey: "pref.glassStyle") ?? "") ?? defaultGlass
         self.themeMode = resolvedMode
         self.oledBlackEnabled = (resolvedMode == .oled)
         self.customAccentHex = savedAccentHex
+        self.customAccent2Hex = savedAccent2Hex
         self.customBgHex = savedBgHex
         self.customSurfaceHex = savedSurfaceHex
-        self.activeThemePresetId = savedPresetId
+        self.activeThemePresetId = resolvedPresetId
         self.ambientArtworkEnabled = ud.object(forKey: "pref.ambientArtwork") as? Bool ?? true
         self.accentPreset = AccentPreset.allCases.first(where: { $0.hexString.caseInsensitiveCompare(savedAccentHex) == .orderedSame }) ?? savedAccentPreset
         let cols = ud.integer(forKey: "pref.gridColumnsPhone")
@@ -370,8 +489,57 @@ final class AppPreferences: ObservableObject {
         baseURL
     }
 
+    var isCurrentlyLightAppearance: Bool {
+        switch themeMode {
+        case .light: return true
+        case .dark, .oled: return false
+        case .system: return UITraitCollection.current.userInterfaceStyle == .light
+        case .custom: return Color(hex: customBgHex).luminance > 0.55
+        }
+    }
+
+    func effectivePalette(isLight: Bool) -> ThemePalette {
+        if themeMode == .custom {
+            return ThemePalette(
+                accentHex: customAccentHex,
+                accent2Hex: customAccent2Hex,
+                bgHex: customBgHex,
+                surfaceHex: customSurfaceHex
+            )
+        }
+        let preset = ThemePreset.find(activeThemePresetId) ?? ThemePreset.presets[0]
+        if themeMode == .oled && !isLight {
+            let dark = preset.dark
+            return ThemePalette(
+                accentHex: dark.accentHex,
+                accent2Hex: dark.accent2Hex,
+                bgHex: "#000000",
+                surfaceHex: "#0a0a0c"
+            )
+        }
+        return preset.palette(isLight: isLight)
+    }
+
     var currentAccentColor: Color {
-        Color(hex: customAccentHex)
+        if themeMode == .system {
+            let preset = ThemePreset.find(activeThemePresetId) ?? ThemePreset.presets[0]
+            return Color(UIColor { traits in
+                let pal = preset.palette(isLight: traits.userInterfaceStyle == .light)
+                return UIColor(Color(hex: pal.accentHex))
+            })
+        }
+        return Color(hex: customAccentHex)
+    }
+
+    var currentAccent2Color: Color {
+        if themeMode == .system {
+            let preset = ThemePreset.find(activeThemePresetId) ?? ThemePreset.presets[0]
+            return Color(UIColor { traits in
+                let pal = preset.palette(isLight: traits.userInterfaceStyle == .light)
+                return UIColor(Color(hex: pal.accent2Hex))
+            })
+        }
+        return Color(hex: customAccent2Hex)
     }
 
     var resolvedColorScheme: ColorScheme? {
@@ -384,94 +552,130 @@ final class AppPreferences: ObservableObject {
         }
     }
 
+    var effectivePresetIdForSync: String {
+        if themeMode == .custom { return "custom" }
+        return ThemePreset.find(activeThemePresetId)?.id ?? "noir_obsidian"
+    }
+
+    var effectiveAccentHexForSync: String {
+        effectivePalette(isLight: isCurrentlyLightAppearance).accentHex
+    }
+
+    var effectiveAccent2HexForSync: String {
+        effectivePalette(isLight: isCurrentlyLightAppearance).accent2Hex
+    }
+
     var effectiveBgHexForSync: String {
-        switch themeMode {
-        case .light: return "#F4F4F7"
-        case .oled: return "#000000"
-        case .dark, .system: return "#121214"
-        case .custom: return customBgHex
-        }
+        effectivePalette(isLight: isCurrentlyLightAppearance).bgHex
     }
 
     var effectiveSurfaceHexForSync: String {
-        switch themeMode {
-        case .light: return "#FFFFFF"
-        case .oled: return "#19191C"
-        case .dark, .system: return "#1C1C1E"
-        case .custom: return customSurfaceHex
-        }
+        effectivePalette(isLight: isCurrentlyLightAppearance).surfaceHex
     }
 
-    func applyPreset(_ preset: ThemePreset) {
+    func applyPreset(_ preset: ThemePreset, isLight: Bool? = nil) {
         isSyncingTheme = true
-        themeMode = preset.mode
-        oledBlackEnabled = (preset.mode == .oled)
-        customAccentHex = preset.accentHex
-        customBgHex = preset.bgHex
-        customSurfaceHex = preset.surfaceHex
+        let useLight = isLight ?? isCurrentlyLightAppearance
+        let pal = preset.palette(isLight: useLight)
+        if useLight {
+            themeMode = .light
+            oledBlackEnabled = false
+        } else if preset.id == "noir_oled" {
+            themeMode = .oled
+            oledBlackEnabled = true
+        } else {
+            themeMode = .dark
+            oledBlackEnabled = false
+        }
+        customAccentHex = pal.accentHex
+        customAccent2Hex = pal.accent2Hex
+        customBgHex = pal.bgHex
+        customSurfaceHex = pal.surfaceHex
         activeThemePresetId = preset.id
-        if let matched = AccentPreset.allCases.first(where: { $0.hexString.caseInsensitiveCompare(preset.accentHex) == .orderedSame }) {
+        if let matched = AccentPreset.allCases.first(where: { $0.hexString.caseInsensitiveCompare(pal.accentHex) == .orderedSame }) {
             accentPreset = matched
         }
         isSyncingTheme = false
+    }
+
+    func setAppearance(light: Bool) {
+        let preset = ThemePreset.find(activeThemePresetId) ?? ThemePreset.presets[0]
+        applyPreset(preset, isLight: light)
     }
 
     func applyServerTheme(_ config: UserThemeConfig) {
         isSyncingTheme = true
         defer { isSyncingTheme = false }
 
-        if let accent = config.accent, !accent.isEmpty {
-            customAccentHex = accent
-            if let matched = AccentPreset.allCases.first(where: { $0.hexString.caseInsensitiveCompare(accent) == .orderedSame }) {
-                accentPreset = matched
-            }
-        }
-        if let bg = config.bg, !bg.isEmpty {
-            customBgHex = bg
-        }
-        if let surface = config.surface, !surface.isEmpty {
-            customSurfaceHex = surface
-        }
-        if let pid = config.presetId, !pid.isEmpty {
-            activeThemePresetId = pid
-            if let preset = ThemePreset.presets.first(where: { $0.id == pid }) {
-                themeMode = preset.mode
-                oledBlackEnabled = (preset.mode == .oled)
-            } else if pid == "system" {
-                themeMode = .system
-                oledBlackEnabled = false
-            } else if pid == "oled" || config.bg == "#000000" {
-                themeMode = .oled
-                oledBlackEnabled = true
-            } else if pid == "pure-light" {
+        let mapped = ThemePreset.canonicalPresetId(from: config.presetId)
+        let bgLooksLight = (config.bg?.isEmpty == false) ? (Color(hex: config.bg!).luminance > 0.55) : false
+        let useLight = mapped.forceLight ?? bgLooksLight
+
+        if let preset = ThemePreset.find(mapped.presetId), mapped.presetId != "custom" {
+            let base = preset.palette(isLight: useLight)
+            activeThemePresetId = preset.id
+            customAccentHex = (config.accent?.isEmpty == false) ? config.accent! : base.accentHex
+            customAccent2Hex = (config.accent2?.isEmpty == false) ? config.accent2! : base.accent2Hex
+            customBgHex = (config.bg?.isEmpty == false) ? config.bg! : base.bgHex
+            customSurfaceHex = (config.surface?.isEmpty == false) ? config.surface! : base.surfaceHex
+            if useLight {
                 themeMode = .light
                 oledBlackEnabled = false
-            } else if pid == "apple-dark" {
+            } else if preset.id == "noir_oled" || customBgHex == "#000000" {
+                themeMode = .oled
+                oledBlackEnabled = true
+            } else {
                 themeMode = .dark
                 oledBlackEnabled = false
-            } else {
-                themeMode = .custom
-                oledBlackEnabled = false
             }
+        } else {
+            if let accent = config.accent, !accent.isEmpty {
+                customAccentHex = accent
+            }
+            if let accent2 = config.accent2, !accent2.isEmpty {
+                customAccent2Hex = accent2
+            } else if let accent = config.accent, !accent.isEmpty {
+                customAccent2Hex = accent
+            }
+            if let bg = config.bg, !bg.isEmpty {
+                customBgHex = bg
+            }
+            if let surface = config.surface, !surface.isEmpty {
+                customSurfaceHex = surface
+            }
+            activeThemePresetId = "custom"
+            themeMode = .custom
+            oledBlackEnabled = false
+        }
+
+        if let matched = AccentPreset.allCases.first(where: { $0.hexString.caseInsensitiveCompare(customAccentHex) == .orderedSame }) {
+            accentPreset = matched
         }
     }
 
     func resetToDefaults() {
         isSyncingTheme = true
+        let defaultPreset = ThemePreset.presets[0]
         #if LEGACY_UI_DEFAULT
         glassStyle = .legacy
         themeMode = .oled
         oledBlackEnabled = true
-        activeThemePresetId = "oled"
+        activeThemePresetId = defaultPreset.id
+        customAccentHex = defaultPreset.dark.accentHex
+        customAccent2Hex = defaultPreset.dark.accent2Hex
+        customBgHex = "#000000"
+        customSurfaceHex = "#0a0a0c"
         #else
         glassStyle = .adaptive
         themeMode = .system
         oledBlackEnabled = false
-        activeThemePresetId = "system"
+        activeThemePresetId = defaultPreset.id
+        let pal = defaultPreset.palette(isLight: UITraitCollection.current.userInterfaceStyle == .light)
+        customAccentHex = pal.accentHex
+        customAccent2Hex = pal.accent2Hex
+        customBgHex = pal.bgHex
+        customSurfaceHex = pal.surfaceHex
         #endif
-        customAccentHex = "#FA2D48"
-        customBgHex = "#121214"
-        customSurfaceHex = "#1C1C1E"
         ambientArtworkEnabled = true
         accentPreset = .crimson
         isSyncingTheme = false

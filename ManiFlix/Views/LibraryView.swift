@@ -141,7 +141,7 @@ struct LibraryView: View {
                 appState.showAuthSheet = true
             }
             .font(.caption.weight(.semibold))
-            .foregroundColor(.white)
+            .foregroundColor(ManiFlixTheme.accentInkColor)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(prefs.currentAccentColor)
@@ -230,7 +230,7 @@ struct LibraryView: View {
                             } label: {
                                 Text("Hiện lại")
                                     .font(.caption.weight(.semibold))
-                                    .foregroundColor(.white)
+                                    .foregroundColor(ManiFlixTheme.accentInkColor)
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 6)
                                     .background(prefs.currentAccentColor)

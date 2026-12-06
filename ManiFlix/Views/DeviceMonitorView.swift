@@ -466,7 +466,7 @@ struct DeviceMonitorView: View {
                     Text(vm.isRunningSpeedtest ? "Đang đo..." : "Đo Speedtest Ngay")
                         .font(.caption.weight(.bold))
                 }
-                .foregroundColor(.white)
+                .foregroundColor(ManiFlixTheme.accentInkColor)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
                 .background(prefs.currentAccentColor)
@@ -617,7 +617,7 @@ struct DeviceMonitorView: View {
             Text(title)
                 .font(.caption2.weight(.semibold))
         }
-        .foregroundColor(active ? .white : ManiFlixTheme.secondaryText(colorScheme))
+        .foregroundColor(active ? ManiFlixTheme.accentInkColor : ManiFlixTheme.secondaryText(colorScheme))
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(active ? prefs.currentAccentColor : ManiFlixTheme.cardFill(colorScheme))

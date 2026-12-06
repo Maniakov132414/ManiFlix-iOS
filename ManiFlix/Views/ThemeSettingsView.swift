@@ -17,37 +17,57 @@ struct ThemeSettingsView: View {
             }
 
             Section("Chế độ & Bộ giao diện") {
-                Picker("Chế độ giao diện", selection: $prefs.themeMode) {
+                Picker("Chế độ sáng / tối", selection: Binding(
+                    get: { ManiFlixTheme.isLight(colorScheme) },
+                    set: { isLight in
+                        prefs.setAppearance(light: isLight)
+                        Haptics.impact(.light)
+                    }
+                )) {
+                    Text("Tối").tag(false)
+                    Text("Sáng").tag(true)
+                }
+                .pickerStyle(.segmented)
+
+                Picker("Chế độ mở rộng", selection: $prefs.themeMode) {
                     ForEach(ThemeMode.allCases) { mode in
                         Text(mode.title).tag(mode)
                     }
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Bộ giao diện gợi ý")
+                    Text("Editorial Noir • 6 Bộ giao diện")
                         .font(.caption)
                         .foregroundColor(.secondary)
 
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
+                            let previewLight = ManiFlixTheme.isLight(colorScheme)
                             ForEach(ThemePreset.presets) { preset in
-                                let isSelected = prefs.activeThemePresetId == preset.id
+                                let pal = preset.palette(isLight: previewLight)
+                                let isSelected = prefs.activeThemePresetId == preset.id && prefs.themeMode != .custom
                                 Button {
-                                    prefs.applyPreset(preset)
+                                    prefs.applyPreset(preset, isLight: previewLight)
                                     Haptics.impact(.light)
                                 } label: {
                                     HStack(spacing: 7) {
                                         ZStack {
                                             Circle()
-                                                .fill(Color(hex: preset.bgHex))
-                                                .frame(width: 18, height: 18)
+                                                .fill(Color(hex: pal.bgHex))
+                                                .frame(width: 20, height: 20)
                                                 .overlay(
                                                     Circle()
                                                         .strokeBorder(ManiFlixTheme.cardStroke(colorScheme), lineWidth: 1)
                                                 )
                                             Circle()
-                                                .fill(Color(hex: preset.accentHex))
-                                                .frame(width: 8, height: 8)
+                                                .fill(
+                                                    LinearGradient(
+                                                        colors: [Color(hex: pal.accentHex), Color(hex: pal.accent2Hex)],
+                                                        startPoint: .topLeading,
+                                                        endPoint: .bottomTrailing
+                                                    )
+                                                )
+                                                .frame(width: 9, height: 9)
                                         }
                                         Text(preset.name)
                                             .font(.caption.weight(isSelected ? .semibold : .medium))
@@ -57,11 +77,11 @@ struct ThemeSettingsView: View {
                                     .padding(.vertical, 7)
                                     .background(
                                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .fill(isSelected ? Color(hex: preset.accentHex).opacity(0.18) : ManiFlixTheme.cardFill(colorScheme))
+                                            .fill(isSelected ? Color(hex: pal.accentHex).opacity(0.18) : ManiFlixTheme.cardFill(colorScheme))
                                     )
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .strokeBorder(isSelected ? Color(hex: preset.accentHex) : ManiFlixTheme.cardStroke(colorScheme), lineWidth: isSelected ? 1.2 : 0.6)
+                                            .strokeBorder(isSelected ? Color(hex: pal.accentHex) : ManiFlixTheme.cardStroke(colorScheme), lineWidth: isSelected ? 1.2 : 0.6)
                                     )
                                 }
                                 .buttonStyle(.plain)
@@ -96,7 +116,7 @@ struct ThemeSettingsView: View {
 
                 if prefs.themeMode == .custom {
                     ColorPicker(
-                        "Màu nhấn tuỳ chỉnh",
+                        "Màu nhấn chính (Accent)",
                         selection: Binding(
                             get: { Color(hex: prefs.customAccentHex) },
                             set: { prefs.customAccentHex = $0.toHexString() }
@@ -104,7 +124,15 @@ struct ThemeSettingsView: View {
                         supportsOpacity: false
                     )
                     ColorPicker(
-                        "Màu nền tuỳ chỉnh",
+                        "Màu nhấn phụ (Accent 2)",
+                        selection: Binding(
+                            get: { Color(hex: prefs.customAccent2Hex) },
+                            set: { prefs.customAccent2Hex = $0.toHexString() }
+                        ),
+                        supportsOpacity: false
+                    )
+                    ColorPicker(
+                        "Màu nền (Background)",
                         selection: Binding(
                             get: { Color(hex: prefs.customBgHex) },
                             set: { prefs.customBgHex = $0.toHexString() }
@@ -112,7 +140,7 @@ struct ThemeSettingsView: View {
                         supportsOpacity: false
                     )
                     ColorPicker(
-                        "Màu thẻ / bề mặt",
+                        "Màu thẻ / bề mặt (Surface)",
                         selection: Binding(
                             get: { Color(hex: prefs.customSurfaceHex) },
                             set: { prefs.customSurfaceHex = $0.toHexString() }
@@ -167,12 +195,16 @@ struct ThemeSettingsView: View {
     }
 
     private var taurusLivePreviewCard: some View {
+        let isLight = ManiFlixTheme.isLight(colorScheme)
+        let pal = prefs.effectivePalette(isLight: isLight)
         let bg = ManiFlixTheme.background(scheme: colorScheme)
         let surface = ManiFlixTheme.surface(scheme: colorScheme)
         let primary = ManiFlixTheme.primaryText(colorScheme)
         let secondary = ManiFlixTheme.secondaryText(colorScheme)
         let stroke = ManiFlixTheme.cardStroke(colorScheme)
-        let accent = prefs.currentAccentColor
+        let accent = Color(hex: pal.accentHex)
+        let accent2 = Color(hex: pal.accent2Hex)
+        let accentInk = ManiFlixTheme.accentInk(for: pal.accentHex)
         let isLegacyGlass = (prefs.glassStyle == .legacy)
 
         return ZStack(alignment: .bottom) {
@@ -180,7 +212,7 @@ struct ThemeSettingsView: View {
 
             if prefs.ambientArtworkEnabled {
                 RadialGradient(
-                    colors: [accent.opacity(ManiFlixTheme.isLight(colorScheme) ? 0.22 : 0.36), .clear],
+                    colors: [accent.opacity(isLight ? 0.22 : 0.36), .clear],
                     center: .top,
                     startRadius: 10,
                     endRadius: 210
@@ -195,17 +227,17 @@ struct ThemeSettingsView: View {
                     Spacer()
                     Text(prefs.themeMode.title)
                         .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundColor(.white)
+                        .foregroundColor(accentInk)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(accent)
+                        .background(LinearGradient(colors: [accent, accent2], startPoint: .leading, endPoint: .trailing))
                         .clipShape(Capsule())
                 }
 
                 // Mini Hero Banner
                 ZStack(alignment: .bottomLeading) {
                     LinearGradient(
-                        colors: [accent.opacity(0.45), Color.black.opacity(0.86)],
+                        colors: [accent2.opacity(0.45), accent.opacity(0.28), Color.black.opacity(0.86)],
                         startPoint: .topTrailing,
                         endPoint: .bottomLeading
                     )
@@ -232,7 +264,7 @@ struct ThemeSettingsView: View {
                                 Text("Xem ngay")
                                     .font(.system(size: 9.5, weight: .bold))
                             }
-                            .foregroundColor(.white)
+                            .foregroundColor(accentInk)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4.5)
                             .background(accent)

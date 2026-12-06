@@ -591,6 +591,7 @@ struct AuthResponse: Codable {
 
 struct MeResponse: Codable {
     let user: UserInfo?
+    let themeConfig: UserThemeConfig?
 }
 
 struct HistoryEntry: Codable, Identifiable, Hashable {

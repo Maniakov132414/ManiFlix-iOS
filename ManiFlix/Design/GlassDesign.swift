@@ -151,38 +151,29 @@ enum ManiFlixTheme {
         }
     }
 
+    static func accentInk(for hex: String? = nil) -> Color {
+        let targetHex = hex ?? AppPreferences.shared.customAccentHex
+        return Color(hex: targetHex).luminance > 0.60 ? Color(hex: "#14120a") : .white
+    }
+
+    static var accentInkColor: Color {
+        accentInk()
+    }
+
+    static func accent(scheme: ColorScheme) -> Color {
+        Color(hex: AppPreferences.shared.effectivePalette(isLight: isLight(scheme)).accentHex)
+    }
+
+    static func accent2(scheme: ColorScheme) -> Color {
+        Color(hex: AppPreferences.shared.effectivePalette(isLight: isLight(scheme)).accent2Hex)
+    }
+
     static func background(scheme: ColorScheme) -> Color {
-        switch AppPreferences.shared.themeMode {
-        case .oled:
-            return .black
-        case .dark:
-            return Color(red: 0.071, green: 0.071, blue: 0.078)
-        case .light:
-            return Color(red: 0.957, green: 0.957, blue: 0.969)
-        case .system:
-            return scheme == .light
-                ? Color(red: 0.957, green: 0.957, blue: 0.969)
-                : Color(red: 0.071, green: 0.071, blue: 0.078)
-        case .custom:
-            return Color(hex: AppPreferences.shared.customBgHex)
-        }
+        Color(hex: AppPreferences.shared.effectivePalette(isLight: isLight(scheme)).bgHex)
     }
 
     static func surface(scheme: ColorScheme) -> Color {
-        switch AppPreferences.shared.themeMode {
-        case .oled:
-            return Color(red: 0.10, green: 0.10, blue: 0.11)
-        case .dark:
-            return Color(red: 0.125, green: 0.125, blue: 0.141)
-        case .light:
-            return .white
-        case .system:
-            return scheme == .light
-                ? .white
-                : Color(red: 0.125, green: 0.125, blue: 0.141)
-        case .custom:
-            return Color(hex: AppPreferences.shared.customSurfaceHex)
-        }
+        Color(hex: AppPreferences.shared.effectivePalette(isLight: isLight(scheme)).surfaceHex)
     }
 
     static func primaryText(_ scheme: ColorScheme) -> Color {

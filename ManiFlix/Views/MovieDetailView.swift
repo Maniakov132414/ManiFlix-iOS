@@ -237,7 +237,7 @@ struct MovieDetailView: View {
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                 }
-                .foregroundColor(.white)
+                .foregroundColor(ManiFlixTheme.accentInkColor)
                 .frame(maxWidth: .infinity)
                 .frame(height: 46)
                 .background(

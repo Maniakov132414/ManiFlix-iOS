@@ -44,7 +44,7 @@ struct UpdatePromptView: View {
                     } label: {
                         Text("Tải bản cập nhật (.ipa)")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundColor(.white)
+                            .foregroundColor(ManiFlixTheme.accentInkColor)
                             .frame(maxWidth: .infinity)
                             .frame(height: 46)
                     }

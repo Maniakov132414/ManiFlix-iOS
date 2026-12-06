@@ -8,33 +8,40 @@ import UIKit
 enum PlayerAspectMode: String, CaseIterable {
     case fitSafe
     case ratio16x9
+    case ratio18x9
     case ratio4x3
     case ratio21x9
     case edgeFill
+    case stretchFull
+    case freeCustom
 
     var title: String {
         switch self {
         case .fitSafe: return "Gốc"
         case .ratio16x9: return "16:9"
+        case .ratio18x9: return "18:9"
         case .ratio4x3: return "4:3"
         case .ratio21x9: return "21:9"
         case .edgeFill: return "Tràn viền"
+        case .stretchFull: return "Kéo đầy"
+        case .freeCustom: return "Tự do"
         }
     }
 
     var explicitRatio: CGFloat? {
         switch self {
         case .ratio16x9: return 16.0 / 9.0
+        case .ratio18x9: return 18.0 / 9.0
         case .ratio4x3: return 4.0 / 3.0
         case .ratio21x9: return 21.0 / 9.0
-        case .fitSafe, .edgeFill: return nil
+        case .fitSafe, .edgeFill, .stretchFull, .freeCustom: return nil
         }
     }
 
     var layerGravity: AVLayerVideoGravity {
         switch self {
-        case .fitSafe: return .resizeAspect
-        case .ratio16x9, .ratio4x3, .ratio21x9: return .resize
+        case .fitSafe, .freeCustom: return .resizeAspect
+        case .ratio16x9, .ratio18x9, .ratio4x3, .ratio21x9, .stretchFull: return .resize
         case .edgeFill: return .resizeAspectFill
         }
     }
@@ -71,6 +78,34 @@ final class PlayerEngine: NSObject, ObservableObject {
     @Published var isPiPPossible: Bool = false
     @Published var aspectMode: PlayerAspectMode = .fitSafe
     @Published var videoGravity: AVLayerVideoGravity = .resizeAspect
+    @Published var customZoom: Double = 1.0 {
+        didSet {
+            let clamped = min(max(customZoom, 0.5), 2.0)
+            if clamped != customZoom { customZoom = clamped; return }
+            UserDefaults.standard.set(customZoom, forKey: "player.customZoom")
+        }
+    }
+    @Published var customScaleX: Double = 1.0 {
+        didSet {
+            let clamped = min(max(customScaleX, 0.5), 2.0)
+            if clamped != customScaleX { customScaleX = clamped; return }
+            UserDefaults.standard.set(customScaleX, forKey: "player.customScaleX")
+        }
+    }
+    @Published var customScaleY: Double = 1.0 {
+        didSet {
+            let clamped = min(max(customScaleY, 0.5), 2.0)
+            if clamped != customScaleY { customScaleY = clamped; return }
+            UserDefaults.standard.set(customScaleY, forKey: "player.customScaleY")
+        }
+    }
+    @Published var customAspectRatio: Double = 0.0 {
+        didSet {
+            let clamped = customAspectRatio <= 0 ? 0.0 : min(max(customAspectRatio, 1.0), 2.6)
+            if clamped != customAspectRatio { customAspectRatio = clamped; return }
+            UserDefaults.standard.set(customAspectRatio, forKey: "player.customAspectRatio")
+        }
+    }
     @Published var flipHorizontal: Bool = false
     @Published var flipVertical: Bool = false
     @Published var availableSubtitles: [SubtitleTrackOption] = []
@@ -112,8 +147,27 @@ final class PlayerEngine: NSObject, ObservableObject {
         self.pendingResumeSeconds = resumeTime
         super.init()
 
+        let ud = UserDefaults.standard
+        if let savedModeRaw = ud.string(forKey: "player.aspectMode"),
+           let savedMode = PlayerAspectMode(rawValue: savedModeRaw) {
+            self.aspectMode = savedMode
+        }
+        if ud.object(forKey: "player.customZoom") != nil {
+            self.customZoom = min(max(ud.double(forKey: "player.customZoom"), 0.5), 2.0)
+        }
+        if ud.object(forKey: "player.customScaleX") != nil {
+            self.customScaleX = min(max(ud.double(forKey: "player.customScaleX"), 0.5), 2.0)
+        }
+        if ud.object(forKey: "player.customScaleY") != nil {
+            self.customScaleY = min(max(ud.double(forKey: "player.customScaleY"), 0.5), 2.0)
+        }
+        if ud.object(forKey: "player.customAspectRatio") != nil {
+            let r = ud.double(forKey: "player.customAspectRatio")
+            self.customAspectRatio = r <= 0 ? 0.0 : min(max(r, 1.0), 2.6)
+        }
+
         playerLayer.player = player
-        playerLayer.videoGravity = videoGravity
+        syncVideoGravity()
 
         AudioSpatialEngine.shared.configureAudioSession()
         configurePiPController()
@@ -158,10 +212,32 @@ final class PlayerEngine: NSObject, ObservableObject {
         }
     }
 
+    var effectiveLayerGravity: AVLayerVideoGravity {
+        if aspectMode == .freeCustom && customAspectRatio > 0 {
+            return .resize
+        }
+        return aspectMode.layerGravity
+    }
+
+    func syncVideoGravity() {
+        let g = effectiveLayerGravity
+        videoGravity = g
+        playerLayer.videoGravity = g
+    }
+
     func updateAspectMode(_ mode: PlayerAspectMode) {
         aspectMode = mode
-        videoGravity = mode.layerGravity
-        playerLayer.videoGravity = mode.layerGravity
+        UserDefaults.standard.set(mode.rawValue, forKey: "player.aspectMode")
+        syncVideoGravity()
+    }
+
+    func resetCustomAspect() {
+        customZoom = 1.0
+        customScaleX = 1.0
+        customScaleY = 1.0
+        customAspectRatio = 0.0
+        syncVideoGravity()
+        showToast("Đã đặt lại tỉ lệ tự do")
     }
 
     func cycleAspectMode() {
@@ -267,7 +343,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         activeStreamURL = url.absoluteString
         let asset = AVURLAsset(url: url, options: [
             "AVURLAssetHTTPHeaderFieldsKey": [
-                "User-Agent": "ManiFlix/3.0.4 (iPhone; iOS 18.0)"
+                "User-Agent": "ManiFlix/3.0.5 (iPhone; iOS 18.0)"
             ]
         ])
         let item = AVPlayerItem(asset: asset)

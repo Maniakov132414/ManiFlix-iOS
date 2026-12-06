@@ -169,9 +169,11 @@ struct ManiFlixPlayerView: View {
     @State private var isLandscape = false
     @State private var showEpisodeDrawer = false
     @State private var showAudioDrawer = false
+    @State private var showAspectSheet = false
     @State private var autoHideTask: Task<Void, Never>?
 
     @State private var isLongPressBoosting = false
+    @State private var pinchStartZoom: Double? = nil
     @State private var seekPulseText: String?
     @State private var gestureHUDIcon: String?
     @State private var gestureHUDValue: Double = 0
@@ -184,8 +186,11 @@ struct ManiFlixPlayerView: View {
             Color.black.ignoresSafeArea()
 
             // Video layer respects Safe Area (Dynamic Island) unless Tràn viền is selected
+            let scaleX = (engine.flipHorizontal ? -1.0 : 1.0) * engine.customZoom * engine.customScaleX
+            let scaleY = (engine.flipVertical ? -1.0 : 1.0) * engine.customZoom * engine.customScaleY
             videoSurface
-                .scaleEffect(x: engine.flipHorizontal ? -1 : 1, y: engine.flipVertical ? -1 : 1)
+                .scaleEffect(x: scaleX, y: scaleY)
+                .clipped()
                 .ignoresSafeArea(edges: engine.aspectMode == .edgeFill ? .all : [])
 
             GeometryReader { geo in
@@ -362,11 +367,20 @@ struct ManiFlixPlayerView: View {
         .sheet(isPresented: $showAudioDrawer) {
             audioSpatialDrawerSheet
         }
+        .sheet(isPresented: $showAspectSheet) {
+            aspectSheet
+        }
     }
 
     @ViewBuilder
     private var videoSurface: some View {
-        if let ratio = engine.aspectMode.explicitRatio {
+        let resolvedRatio: CGFloat? = {
+            if engine.aspectMode == .freeCustom {
+                return engine.customAspectRatio > 0 ? CGFloat(engine.customAspectRatio) : nil
+            }
+            return engine.aspectMode.explicitRatio
+        }()
+        if let ratio = resolvedRatio {
             SharedPlayerLayerHost(engine: engine)
                 .aspectRatio(ratio, contentMode: .fit)
                 .clipped()
@@ -471,6 +485,23 @@ struct ManiFlixPlayerView: View {
                         if engine.isPlaying {
                             engine.player.rate = engine.playbackRate
                         }
+                    }
+                }
+        )
+        .simultaneousGesture(
+            MagnificationGesture()
+                .onChanged { value in
+                    guard !isLocked else { return }
+                    let base = pinchStartZoom ?? engine.customZoom
+                    if pinchStartZoom == nil {
+                        pinchStartZoom = base
+                    }
+                    engine.customZoom = min(max(base * Double(value), 0.5), 2.0)
+                }
+                .onEnded { _ in
+                    pinchStartZoom = nil
+                    if !isLocked {
+                        engine.showToast("Thu phóng: \(Int(round(engine.customZoom * 100)))%")
                     }
                 }
         )
@@ -797,7 +828,7 @@ struct ManiFlixPlayerView: View {
                     }
 
                     Button {
-                        engine.cycleAspectMode()
+                        showAspectSheet = true
                         scheduleAutoHide()
                         Haptics.impact(.light)
                     } label: {
@@ -967,8 +998,7 @@ struct ManiFlixPlayerView: View {
                             Text(m.title).tag(m)
                         }
                     }
-                    Toggle("Lật ngang khung hình", isOn: $engine.flipHorizontal)
-                    Toggle("Lật dọc khung hình", isOn: $engine.flipVertical)
+                    freeAspectControls
                 }
 
                 Section("Tốc độ phát") {
@@ -1016,6 +1046,136 @@ struct ManiFlixPlayerView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Xong") { showAudioDrawer = false }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private var freeAspectControls: some View {
+        Toggle("Tự động tỉ lệ gốc", isOn: Binding(
+            get: { engine.customAspectRatio <= 0 },
+            set: { auto in
+                engine.customAspectRatio = auto ? 0.0 : 1.78
+                if !auto && engine.aspectMode != .freeCustom {
+                    engine.updateAspectMode(.freeCustom)
+                } else {
+                    engine.syncVideoGravity()
+                }
+            }
+        ))
+
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Tỉ lệ khung tự do")
+                Spacer()
+                Text(engine.customAspectRatio <= 0 ? "Tự động" : String(format: "%.2f:1", engine.customAspectRatio))
+                    .foregroundColor(.secondary)
+                    .monospacedDigit()
+            }
+            Slider(
+                value: Binding(
+                    get: { engine.customAspectRatio > 0 ? engine.customAspectRatio : 1.78 },
+                    set: { next in
+                        engine.customAspectRatio = next
+                        if engine.aspectMode != .freeCustom {
+                            engine.updateAspectMode(.freeCustom)
+                        } else {
+                            engine.syncVideoGravity()
+                        }
+                    }
+                ),
+                in: 1.0...2.6,
+                step: 0.02
+            )
+            .tint(prefs.currentAccentColor)
+        }
+
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Thu phóng (Zoom)")
+                Spacer()
+                Text("\(Int(round(engine.customZoom * 100)))%")
+                    .foregroundColor(.secondary)
+                    .monospacedDigit()
+            }
+            Slider(value: $engine.customZoom, in: 0.5...2.0, step: 0.02)
+                .tint(prefs.currentAccentColor)
+        }
+
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Co giãn ngang (X)")
+                Spacer()
+                Text("\(Int(round(engine.customScaleX * 100)))%")
+                    .foregroundColor(.secondary)
+                    .monospacedDigit()
+            }
+            Slider(value: $engine.customScaleX, in: 0.5...2.0, step: 0.02)
+                .tint(prefs.currentAccentColor)
+        }
+
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Co giãn dọc (Y)")
+                Spacer()
+                Text("\(Int(round(engine.customScaleY * 100)))%")
+                    .foregroundColor(.secondary)
+                    .monospacedDigit()
+            }
+            Slider(value: $engine.customScaleY, in: 0.5...2.0, step: 0.02)
+                .tint(prefs.currentAccentColor)
+        }
+
+        Toggle("Lật ngang khung hình", isOn: $engine.flipHorizontal)
+        Toggle("Lật dọc khung hình", isOn: $engine.flipVertical)
+
+        Button(role: .destructive) {
+            engine.resetCustomAspect()
+            Haptics.impact(.light)
+        } label: {
+            Label("Đặt lại tỉ lệ tự do", systemImage: "arrow.counterclockwise")
+        }
+    }
+
+    private var aspectSheet: some View {
+        NavigationView {
+            Form {
+                Section("Chế độ tỉ lệ") {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], spacing: 8) {
+                        ForEach(PlayerAspectMode.allCases, id: \.self) { mode in
+                            let selected = (engine.aspectMode == mode)
+                            Button {
+                                engine.updateAspectMode(mode)
+                                Haptics.impact(.light)
+                            } label: {
+                                Text(mode.title)
+                                    .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 9)
+                                    .foregroundColor(selected ? ManiFlixTheme.accentInkColor : .white)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .fill(selected ? prefs.currentAccentColor : Color.white.opacity(0.08))
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                Section("Chỉnh tỉ lệ màn hình tự do") {
+                    freeAspectControls
+                }
+            }
+            .navigationTitle("Tỉ lệ màn hình")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Xong") { showAspectSheet = false }
                 }
             }
         }

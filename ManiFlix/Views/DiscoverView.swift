@@ -360,7 +360,7 @@ struct DiscoverView: View {
                         let is4k = q.localizedCaseInsensitiveContains("4k") || q.contains("2160")
                         Text(is4k ? "4K Ultra HD" : q)
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(is4k ? Color(red: 0.04, green: 0.05, blue: 0.09) : .white)
+                            .foregroundColor(is4k ? Color(red: 0.04, green: 0.05, blue: 0.09) : ManiFlixTheme.accentInkColor)
                             .padding(.horizontal, 8.5)
                             .padding(.vertical, 3)
                             .background(
@@ -413,7 +413,7 @@ struct DiscoverView: View {
                             Text("Xem ngay")
                                 .font(.caption.weight(.bold))
                         }
-                        .foregroundColor(.white)
+                        .foregroundColor(ManiFlixTheme.accentInkColor)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 9)
                         .background(prefs.currentAccentColor)
