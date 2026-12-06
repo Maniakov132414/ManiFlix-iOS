@@ -1507,8 +1507,8 @@ struct ManiFlixPlayerView: View {
                                 }
                             } label: {
                                 Text("Tải và áp dụng")
+                                    .font(.body.weight(.semibold))
                                     .frame(maxWidth: .infinity, alignment: .center)
-                                    .fontWeight(.semibold)
                             }
                             .disabled(fontUrlInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
