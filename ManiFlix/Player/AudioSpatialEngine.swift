@@ -188,13 +188,13 @@ final class AudioSpatialEngine: ObservableObject {
         }
 
         boostAttachTask?.cancel()
-        boostAttachTask = Task { [weak self, weak item, weak player] in
-            guard let item = item else { return }
+        boostAttachTask = Task { [weakSelf = self, weakItem = item, weakPlayer = player] in
+            guard let item = weakItem else { return }
             let loadedTracks = try? await item.asset.loadTracks(withMediaType: .audio)
             guard !Task.isCancelled else { return }
             await MainActor.run {
-                guard let self = self,
-                      let player = player,
+                guard let self = weakSelf,
+                      let player = weakPlayer,
                       player.currentItem === item else { return }
                 let latestPct = min(max(prefs.volumeBoostPct, 100), 300)
                 guard latestPct > 100, !self.isAirPlayOutput else { return }
@@ -226,7 +226,7 @@ final class AudioSpatialEngine: ObservableObject {
             process: audioBoostTapProcess
         )
 
-        var tapOut: Unmanaged<MTAudioProcessingTap>?
+        var tapOut: MTAudioProcessingTap?
         let status = MTAudioProcessingTapCreate(
             kCFAllocatorDefault,
             &callbacks,
@@ -234,7 +234,7 @@ final class AudioSpatialEngine: ObservableObject {
             &tapOut
         )
 
-        guard status == noErr, let tap = tapOut?.takeRetainedValue() else {
+        guard status == noErr, let tap = tapOut else {
             Unmanaged<AudioBoostTapContext>.fromOpaque(retainedPtr).release()
             if item.audioMix != nil {
                 item.audioMix = nil
