@@ -1,7 +1,78 @@
 import Foundation
 import AVFoundation
+import CoreMedia
+import MediaToolbox
 import CoreMotion
 import Combine
+
+private final class AudioBoostTapContext {
+    var gain: Float
+    var isFloat: Bool = true
+    var bitsPerChannel: UInt32 = 32
+
+    init(gain: Float) {
+        self.gain = gain
+    }
+}
+
+private let audioBoostTapInit: MTAudioProcessingTapInitCallback = { _, clientInfo, tapStorageOut in
+    tapStorageOut.pointee = clientInfo
+}
+
+private let audioBoostTapFinalize: MTAudioProcessingTapFinalizeCallback = { tap in
+    let storage = MTAudioProcessingTapGetStorage(tap)
+    Unmanaged<AudioBoostTapContext>.fromOpaque(storage).release()
+}
+
+private let audioBoostTapPrepare: MTAudioProcessingTapPrepareCallback = { tap, _, processingFormat in
+    let storage = MTAudioProcessingTapGetStorage(tap)
+    let ctx = Unmanaged<AudioBoostTapContext>.fromOpaque(storage).takeUnretainedValue()
+    let asbd = processingFormat.pointee
+    ctx.isFloat = (asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0
+    ctx.bitsPerChannel = asbd.mBitsPerChannel
+}
+
+private let audioBoostTapProcess: MTAudioProcessingTapProcessCallback = { tap, numberFrames, _, bufferListInOut, numberFramesOut, flagsOut in
+    let status = MTAudioProcessingTapGetSourceAudio(
+        tap,
+        numberFrames,
+        bufferListInOut,
+        flagsOut,
+        nil,
+        numberFramesOut
+    )
+    guard status == noErr else { return }
+
+    let storage = MTAudioProcessingTapGetStorage(tap)
+    let ctx = Unmanaged<AudioBoostTapContext>.fromOpaque(storage).takeUnretainedValue()
+    let gain = ctx.gain
+    guard gain > 1.001, numberFramesOut.pointee > 0 else { return }
+
+    let bufferList = UnsafeMutableAudioBufferListPointer(bufferListInOut)
+    if ctx.isFloat && ctx.bitsPerChannel == 32 {
+        for buffer in bufferList {
+            guard let mData = buffer.mData else { continue }
+            let sampleCount = Int(buffer.mDataByteSize) / MemoryLayout<Float>.size
+            guard sampleCount > 0 else { continue }
+            let samples = mData.assumingMemoryBound(to: Float.self)
+            for i in 0..<sampleCount {
+                samples[i] = tanhf(samples[i] * gain)
+            }
+        }
+    } else if !ctx.isFloat && ctx.bitsPerChannel == 16 {
+        for buffer in bufferList {
+            guard let mData = buffer.mData else { continue }
+            let sampleCount = Int(buffer.mDataByteSize) / MemoryLayout<Int16>.size
+            guard sampleCount > 0 else { continue }
+            let samples = mData.assumingMemoryBound(to: Int16.self)
+            for i in 0..<sampleCount {
+                let norm = Float(samples[i]) / 32768.0
+                let limited = max(-1.0, min(1.0, tanhf(norm * gain)))
+                samples[i] = Int16(limited * 32767.0)
+            }
+        }
+    }
+}
 
 final class AudioSpatialEngine: ObservableObject {
     static let shared = AudioSpatialEngine()
@@ -16,6 +87,9 @@ final class AudioSpatialEngine: ObservableObject {
 
     private let motionManager = CMHeadphoneMotionManager()
     private var cancellables = Set<AnyCancellable>()
+    private weak var activeBoostItem: AVPlayerItem?
+    private var activeBoostContext: AudioBoostTapContext?
+    private var boostAttachTask: Task<Void, Never>?
 
     private init() {
         NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
@@ -77,11 +151,105 @@ final class AudioSpatialEngine: ObservableObject {
         }
 
         item.preferredForwardBufferDuration = prefs.forwardBufferSeconds
-        player.volume = Float(min(max(prefs.comfortGain, 0.25), 1.0))
+        applyVolumeBoost(to: item, player: player, prefs: prefs)
 
         // AirPlay external playback stays seamless when enabled
         player.allowsExternalPlayback = true
         player.usesExternalPlaybackWhileExternalScreenIsActive = true
+    }
+
+    func applyVolumeBoost(to item: AVPlayerItem, player: AVPlayer, prefs: AppPreferences = .shared) {
+        let pct = min(max(prefs.volumeBoostPct, 100), 300)
+        if pct <= 100 || isAirPlayOutput {
+            boostAttachTask?.cancel()
+            boostAttachTask = nil
+            if item.audioMix != nil {
+                item.audioMix = nil
+            }
+            if activeBoostItem === item {
+                activeBoostContext = nil
+                activeBoostItem = nil
+            }
+            player.volume = Float(min(max(prefs.comfortGain, 0.25), 1.0))
+            return
+        }
+
+        player.volume = 1.0
+        let targetGain = Float(pct) / 100.0
+
+        if activeBoostItem === item, let ctx = activeBoostContext, item.audioMix != nil {
+            ctx.gain = targetGain
+            return
+        }
+
+        if let audioTrack = item.tracks.compactMap({ $0.assetTrack }).first(where: { $0.mediaType == .audio }) {
+            attachBoostTap(to: item, track: audioTrack, gain: targetGain)
+            return
+        }
+
+        boostAttachTask?.cancel()
+        boostAttachTask = Task { [weak self, weak item, weak player] in
+            guard let item = item else { return }
+            let loadedTracks = try? await item.asset.loadTracks(withMediaType: .audio)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self = self,
+                      let player = player,
+                      player.currentItem === item else { return }
+                let latestPct = min(max(prefs.volumeBoostPct, 100), 300)
+                guard latestPct > 100, !self.isAirPlayOutput else { return }
+                let resolvedTrack = loadedTracks?.first ?? item.tracks.compactMap({ $0.assetTrack }).first(where: { $0.mediaType == .audio })
+                guard let audioTrack = resolvedTrack else {
+                    // Fail silently back to 1.0 without breaking HLS/FairPlay audio
+                    if item.audioMix != nil {
+                        item.audioMix = nil
+                    }
+                    player.volume = 1.0
+                    return
+                }
+                self.attachBoostTap(to: item, track: audioTrack, gain: Float(latestPct) / 100.0)
+            }
+        }
+    }
+
+    private func attachBoostTap(to item: AVPlayerItem, track: AVAssetTrack, gain: Float) {
+        let context = AudioBoostTapContext(gain: gain)
+        let retainedPtr = Unmanaged.passRetained(context).toOpaque()
+
+        var callbacks = MTAudioProcessingTapCallbacks(
+            version: kMTAudioProcessingTapCallbacksVersion_0,
+            clientInfo: retainedPtr,
+            init: audioBoostTapInit,
+            finalize: audioBoostTapFinalize,
+            prepare: audioBoostTapPrepare,
+            unprepare: nil,
+            process: audioBoostTapProcess
+        )
+
+        var tapOut: Unmanaged<MTAudioProcessingTap>?
+        let status = MTAudioProcessingTapCreate(
+            kCFAllocatorDefault,
+            &callbacks,
+            kMTAudioProcessingTapCreationFlag_PostEffects,
+            &tapOut
+        )
+
+        guard status == noErr, let tap = tapOut?.takeRetainedValue() else {
+            Unmanaged<AudioBoostTapContext>.fromOpaque(retainedPtr).release()
+            if item.audioMix != nil {
+                item.audioMix = nil
+            }
+            return
+        }
+
+        let inputParams = AVMutableAudioMixInputParameters(track: track)
+        inputParams.audioTapProcessor = tap
+        let audioMix = AVMutableAudioMix()
+        audioMix.inputParameters = [inputParams]
+
+        item.audioMix = audioMix
+        activeBoostItem = item
+        activeBoostContext = context
     }
 
     func refreshRouteDiagnostics() {
@@ -104,6 +272,16 @@ final class AudioSpatialEngine: ObservableObject {
         }
 
         isHeadTrackingHardwareReady = motionManager.isDeviceMotionAvailable
+
+        if isAirPlayOutput, let item = activeBoostItem {
+            boostAttachTask?.cancel()
+            boostAttachTask = nil
+            if item.audioMix != nil {
+                item.audioMix = nil
+            }
+            activeBoostContext = nil
+            activeBoostItem = nil
+        }
     }
 
     var activeSpatialSummary: String {

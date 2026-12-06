@@ -231,6 +231,42 @@ enum WidgetFeedMode: String, CaseIterable, Identifiable {
     }
 }
 
+enum SubtitleStyleMode: String, CaseIterable, Identifiable {
+    case outline
+    case shadow
+    case box55
+    case box85
+
+    var id: String { rawValue }
+
+    func title(_ uiLang: String) -> String {
+        let isEn = uiLang == "en"
+        switch self {
+        case .outline: return isEn ? "Outline" : "Viền chữ"
+        case .shadow: return isEn ? "Drop Shadow" : "Đổ bóng"
+        case .box55: return isEn ? "Box 55%" : "Nền 55%"
+        case .box85: return isEn ? "Box 85%" : "Nền 85%"
+        }
+    }
+}
+
+enum SubtitlePositionMode: String, CaseIterable, Identifiable {
+    case low
+    case mid
+    case high
+
+    var id: String { rawValue }
+
+    func title(_ uiLang: String) -> String {
+        let isEn = uiLang == "en"
+        switch self {
+        case .low: return isEn ? "Low" : "Thấp"
+        case .mid: return isEn ? "Mid" : "Giữa"
+        case .high: return isEn ? "High" : "Cao"
+        }
+    }
+}
+
 final class AppPreferences: ObservableObject {
     static let shared = AppPreferences()
     private let defaults = UserDefaults.standard
@@ -387,8 +423,42 @@ final class AppPreferences: ObservableObject {
     @Published var uiLanguage: String {
         didSet { defaults.set(uiLanguage, forKey: "pref.uiLanguage") }
     }
+    static let subtitleColorHexPresets: [String] = [
+        "#FFFFFF",
+        "#FFE066",
+        "#7DD3FC",
+        "#CBD5E1",
+        "#FDA4AF"
+    ]
+
     @Published var defaultSubtitleLang: String {
         didSet { defaults.set(defaultSubtitleLang, forKey: "pref.defaultSubtitleLang") }
+    }
+    @Published var subtitleScale: Int {
+        didSet {
+            let clamped = min(max(subtitleScale, 60), 200)
+            if clamped != subtitleScale { subtitleScale = clamped; return }
+            defaults.set(clamped, forKey: "pref.subtitleScale")
+        }
+    }
+    @Published var subtitleColorHex: String {
+        didSet { defaults.set(subtitleColorHex, forKey: "pref.subtitleColorHex") }
+    }
+    @Published var subtitleStyle: SubtitleStyleMode {
+        didSet { defaults.set(subtitleStyle.rawValue, forKey: "pref.subtitleStyle") }
+    }
+    @Published var subtitleBold: Bool {
+        didSet { defaults.set(subtitleBold, forKey: "pref.subtitleBold") }
+    }
+    @Published var subtitlePosition: SubtitlePositionMode {
+        didSet { defaults.set(subtitlePosition.rawValue, forKey: "pref.subtitlePosition") }
+    }
+    @Published var volumeBoostPct: Int {
+        didSet {
+            let stepped = ((min(max(volumeBoostPct, 100), 300) + 12) / 25) * 25
+            if stepped != volumeBoostPct { volumeBoostPct = stepped; return }
+            defaults.set(stepped, forKey: "pref.volumeBoostPct")
+        }
     }
     @Published var hasCompletedLanguageSetup: Bool {
         didSet { defaults.set(hasCompletedLanguageSetup, forKey: "pref.hasCompletedLanguageSetup") }
@@ -482,6 +552,15 @@ final class AppPreferences: ObservableObject {
         self.uiLanguage = savedLang == "en" ? "en" : "vi"
         let savedSub = ud.string(forKey: "pref.defaultSubtitleLang") ?? "vi"
         self.defaultSubtitleLang = (savedSub == "en" || savedSub == "off") ? savedSub : "vi"
+        let savedSubScale = ud.object(forKey: "pref.subtitleScale") as? Int ?? 100
+        self.subtitleScale = min(max(savedSubScale, 60), 200)
+        let savedSubColor = ud.string(forKey: "pref.subtitleColorHex") ?? "#FFFFFF"
+        self.subtitleColorHex = Self.subtitleColorHexPresets.contains(where: { $0.caseInsensitiveCompare(savedSubColor) == .orderedSame }) ? savedSubColor.uppercased() : "#FFFFFF"
+        self.subtitleStyle = SubtitleStyleMode(rawValue: ud.string(forKey: "pref.subtitleStyle") ?? "") ?? .outline
+        self.subtitleBold = ud.object(forKey: "pref.subtitleBold") as? Bool ?? true
+        self.subtitlePosition = SubtitlePositionMode(rawValue: ud.string(forKey: "pref.subtitlePosition") ?? "") ?? .mid
+        let savedBoost = ud.object(forKey: "pref.volumeBoostPct") as? Int ?? 100
+        self.volumeBoostPct = ((min(max(savedBoost, 100), 300) + 12) / 25) * 25
         self.hasCompletedLanguageSetup = ud.bool(forKey: "pref.hasCompletedLanguageSetup")
     }
 
@@ -696,5 +775,15 @@ final class AppPreferences: ObservableObject {
         autoNextEpisode = true
         externalPlayer = .internalPlayer
         widgetFeedMode = .smart
+        volumeBoostPct = 100
+        resetSubtitleDefaults()
+    }
+
+    func resetSubtitleDefaults() {
+        subtitleScale = 100
+        subtitleColorHex = "#FFFFFF"
+        subtitleStyle = .outline
+        subtitleBold = true
+        subtitlePosition = .mid
     }
 }

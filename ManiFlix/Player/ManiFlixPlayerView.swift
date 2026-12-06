@@ -169,6 +169,7 @@ struct ManiFlixPlayerView: View {
     @State private var isLandscape = false
     @State private var showEpisodeDrawer = false
     @State private var showAudioDrawer = false
+    @State private var showSubtitleSheet = false
     @State private var showAspectSheet = false
     @State private var autoHideTask: Task<Void, Never>?
 
@@ -365,7 +366,10 @@ struct ManiFlixPlayerView: View {
             episodeDrawerSheet
         }
         .sheet(isPresented: $showAudioDrawer) {
-            audioSpatialDrawerSheet
+            playerSettingsSheet
+        }
+        .sheet(isPresented: $showSubtitleSheet) {
+            subtitleSheet
         }
         .sheet(isPresented: $showAspectSheet) {
             aspectSheet
@@ -602,20 +606,14 @@ struct ManiFlixPlayerView: View {
 
                 Spacer()
 
-                Button {
+                WatchmakerSpatialButton(
+                    isHeadphoneOutput: spatial.isHeadphoneOutput,
+                    accentColor: prefs.currentAccentColor
+                ) {
                     showAudioDrawer = true
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: spatial.isHeadphoneOutput ? "airpodspro" : "slider.horizontal.3")
-                            .font(.caption)
-                        Text(spatial.isHeadphoneOutput ? "Spatial" : "\(String(format: "%.2g", engine.playbackRate))x")
-                            .font(.caption.weight(.medium))
-                    }
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 11)
-                    .frame(height: 34)
+                    scheduleAutoHide()
+                    Haptics.impact(.light)
                 }
-                .adaptiveGlassCapsule()
 
                 AirPlayPickerButton()
                     .frame(width: 34, height: 34)
@@ -787,45 +785,21 @@ struct ManiFlixPlayerView: View {
 
                     Spacer()
 
-                    if engine.hasEngSub {
-                        Menu {
-                            ForEach(engine.availableSubtitles) { sub in
-                                Button {
-                                    engine.selectSubtitle(id: sub.id)
-                                    scheduleAutoHide()
-                                } label: {
-                                    HStack {
-                                        Text(sub.name)
-                                        if engine.selectedSubtitleId == sub.id {
-                                            Image(systemName: "checkmark")
-                                        }
-                                    }
-                                }
-                            }
-                            Divider()
-                            Button {
-                                engine.selectSubtitle(id: "off")
-                                scheduleAutoHide()
-                            } label: {
-                                HStack {
-                                    Text("Tắt phụ đề")
-                                    if engine.selectedSubtitleId == "off" {
-                                        Image(systemName: "checkmark")
-                                    }
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: engine.selectedSubtitleId == "off" ? "captions.bubble" : "captions.bubble.fill")
-                                Text(engine.currentSubtitleShortLabel)
-                            }
-                            .font(.caption.weight(.medium))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 10)
-                            .frame(height: 32)
+                    Button {
+                        showSubtitleSheet = true
+                        scheduleAutoHide()
+                        Haptics.impact(.light)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: engine.selectedSubtitleId == "off" ? "captions.bubble" : "captions.bubble.fill")
+                            Text(engine.currentSubtitleShortLabel)
                         }
-                        .adaptiveGlassCapsule()
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10)
+                        .frame(height: 32)
                     }
+                    .adaptiveGlassCapsule()
 
                     Button {
                         showAspectSheet = true
@@ -936,16 +910,169 @@ struct ManiFlixPlayerView: View {
         .preferredColorScheme(.dark)
     }
 
-    private var audioSpatialDrawerSheet: some View {
+    private var playerSettingsSheet: some View {
         NavigationView {
             Form {
+                Section("Tốc độ phát") {
+                    HStack(spacing: 6) {
+                        ForEach([Float(0.5), 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { rate in
+                            let selected = abs(engine.playbackRate - rate) < 0.01
+                            Button {
+                                engine.setRate(rate)
+                                Haptics.impact(.light)
+                            } label: {
+                                Text("\(String(format: "%.2g", rate))x")
+                                    .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .foregroundColor(selected ? ManiFlixTheme.accentInkColor : .white)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(selected ? prefs.currentAccentColor : Color.white.opacity(0.08))
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+
+                Section("Phụ đề & Hiển thị") {
+                    subtitleLanguageControls
+                    subtitlePreviewCard
+                    subtitleCustomizationControls
+                }
+
+                Section("Tỉ lệ khung hình") {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 8)], spacing: 8) {
+                        ForEach(PlayerAspectMode.allCases, id: \.self) { mode in
+                            let selected = (engine.aspectMode == mode)
+                            Button {
+                                engine.updateAspectMode(mode)
+                                Haptics.impact(.light)
+                            } label: {
+                                Text(mode.title)
+                                    .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .foregroundColor(selected ? ManiFlixTheme.accentInkColor : .white)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(selected ? prefs.currentAccentColor : Color.white.opacity(0.08))
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 4)
+
+                    NavigationLink {
+                        Form {
+                            Section("Chỉnh tỉ lệ màn hình tự do") {
+                                freeAspectControls
+                            }
+                        }
+                        .navigationTitle("Tỉ lệ tự do")
+                        .navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        HStack {
+                            Label("Chỉnh tỉ lệ tự do", systemImage: "viewfinder")
+                            Spacer()
+                            Text(engine.customAspectRatio <= 0 ? "\(Int(round(engine.customZoom * 100)))%" : String(format: "%.2f:1", engine.customAspectRatio))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+
+                Section("Khuếch đại âm lượng (100% – 300%)") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Mức khuếch đại")
+                            Spacer()
+                            Text("\(prefs.volumeBoostPct)%")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundColor(prefs.volumeBoostPct > 100 ? prefs.currentAccentColor : .secondary)
+                                .monospacedDigit()
+                        }
+
+                        Slider(
+                            value: Binding(
+                                get: { Double(prefs.volumeBoostPct) },
+                                set: { next in
+                                    prefs.volumeBoostPct = Int(next.rounded())
+                                    engine.refreshVolumeBoost()
+                                }
+                            ),
+                            in: 100...300,
+                            step: 25
+                        )
+                        .tint(prefs.currentAccentColor)
+
+                        HStack(spacing: 6) {
+                            ForEach([100, 150, 200, 250, 300], id: \.self) { pct in
+                                let selected = prefs.volumeBoostPct == pct
+                                Button {
+                                    prefs.volumeBoostPct = pct
+                                    engine.refreshVolumeBoost()
+                                    Haptics.impact(.light)
+                                } label: {
+                                    Text("\(pct)%")
+                                        .font(.caption.weight(.semibold))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 7)
+                                        .foregroundColor(selected ? ManiFlixTheme.accentInkColor : .white)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .fill(selected ? prefs.currentAccentColor : Color.white.opacity(0.08))
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+
+                        Text(
+                            spatial.isAirPlayOutput
+                                ? "Đang phát qua AirPlay — âm lượng giữ nguyên 100%."
+                                : (prefs.volumeBoostPct > 100
+                                    ? "Đang bật khuếch đại +\(prefs.volumeBoostPct - 100)% kèm bộ giới hạn mềm chống rè."
+                                    : "100% mặc định (không xử lý PCM, tiết kiệm pin).")
+                        )
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                    }
+                    .padding(.vertical, 2)
+
+                    if prefs.volumeBoostPct <= 100 {
+                        VStack(alignment: .leading) {
+                            HStack {
+                                Text("Mức âm lượng nội bộ")
+                                Spacer()
+                                Text("\(Int(prefs.comfortGain * 100))%")
+                                    .foregroundColor(.secondary)
+                            }
+                            Slider(value: $prefs.comfortGain, in: 0.35...1.0, step: 0.05) { _ in
+                                engine.refreshSpatialAudio()
+                            }
+                            .tint(prefs.currentAccentColor)
+                        }
+                    }
+                }
+
                 Section("Âm thanh không gian (Spatial Audio)") {
                     HStack {
-                        Text("Thiết bị đầu ra")
+                        Label(
+                            "Thiết bị đầu ra",
+                            systemImage: spatial.isHeadphoneOutput ? "airpodspro" : (spatial.isAirPlayOutput ? "airplayaudio" : "speaker.wave.2.fill")
+                        )
                         Spacer()
                         Text(spatial.outputRouteName)
                             .font(.caption)
                             .foregroundColor(.secondary)
+                            .lineLimit(1)
                     }
                     HStack {
                         Text("Cảm biến chuyển động đầu")
@@ -975,47 +1102,6 @@ struct ManiFlixPlayerView: View {
                         }
                     }
                     .onChange(of: prefs.pitchAlgorithm) { _ in engine.refreshSpatialAudio() }
-
-                    VStack(alignment: .leading) {
-                        HStack {
-                            Text("Mức âm lượng nội bộ")
-                            Spacer()
-                            Text("\(Int(prefs.comfortGain * 100))%")
-                                .foregroundColor(.secondary)
-                        }
-                        Slider(value: $prefs.comfortGain, in: 0.35...1.0, step: 0.05) { _ in
-                            engine.refreshSpatialAudio()
-                        }
-                    }
-                }
-
-                Section("Tỉ lệ & khung hình") {
-                    Picker("Tỉ lệ khung hình", selection: Binding(
-                        get: { engine.aspectMode },
-                        set: { engine.updateAspectMode($0) }
-                    )) {
-                        ForEach(PlayerAspectMode.allCases, id: \.self) { m in
-                            Text(m.title).tag(m)
-                        }
-                    }
-                    freeAspectControls
-                }
-
-                Section("Tốc độ phát") {
-                    HStack(spacing: 8) {
-                        ForEach([Float(0.75), 1.0, 1.25, 1.5, 2.0], id: \.self) { rate in
-                            Button {
-                                engine.setRate(rate)
-                            } label: {
-                                Text("\(String(format: "%.2g", rate))x")
-                                    .font(.caption.weight(.medium))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 8)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(engine.playbackRate == rate ? prefs.currentAccentColor : Color.gray.opacity(0.28))
-                        }
-                    }
                 }
 
                 Section("Liên kết & mở ngoài") {
@@ -1041,7 +1127,7 @@ struct ManiFlixPlayerView: View {
                     }
                 }
             }
-            .navigationTitle("Âm thanh & phát")
+            .navigationTitle("Cài đặt trình phát")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -1050,6 +1136,257 @@ struct ManiFlixPlayerView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .tint(prefs.currentAccentColor)
+    }
+
+    private var subtitleSheet: some View {
+        NavigationView {
+            Form {
+                Section("Xem trước") {
+                    subtitlePreviewCard
+                }
+
+                Section("Ngôn ngữ phụ đề") {
+                    subtitleLanguageControls
+                }
+
+                Section("Tuỳ chỉnh hiển thị") {
+                    subtitleCustomizationControls
+                }
+            }
+            .navigationTitle("Phụ đề & Hiển thị")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Xong") { showSubtitleSheet = false }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .tint(prefs.currentAccentColor)
+    }
+
+    @ViewBuilder
+    private var subtitleLanguageControls: some View {
+        if engine.availableSubtitles.isEmpty {
+            Text("Tập này sử dụng phụ đề nhúng sẵn hoặc chưa có track phụ đề rời.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        } else {
+            HStack(spacing: 8) {
+                Button {
+                    engine.selectSubtitle(id: "off")
+                    Haptics.impact(.light)
+                } label: {
+                    Text("Tắt")
+                        .font(.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .foregroundColor(engine.selectedSubtitleId == "off" ? ManiFlixTheme.accentInkColor : .white)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(engine.selectedSubtitleId == "off" ? prefs.currentAccentColor : Color.white.opacity(0.08))
+                        )
+                }
+                .buttonStyle(.plain)
+
+                ForEach(engine.availableSubtitles) { sub in
+                    let selected = (engine.selectedSubtitleId == sub.id)
+                    Button {
+                        engine.selectSubtitle(id: sub.id)
+                        Haptics.impact(.light)
+                    } label: {
+                        Text(sub.name)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .foregroundColor(selected ? ManiFlixTheme.accentInkColor : .white)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(selected ? prefs.currentAccentColor : Color.white.opacity(0.08))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private var subtitlePreviewCard: some View {
+        let fontSize = CGFloat(15.0 * Double(prefs.subtitleScale) / 100.0)
+        let textColor = Color(hex: prefs.subtitleColorHex)
+        let boxOpacity: Double = {
+            switch prefs.subtitleStyle {
+            case .box55: return 0.55
+            case .box85: return 0.85
+            case .outline, .shadow: return 0.0
+            }
+        }()
+        let alignment: Alignment = {
+            switch prefs.subtitlePosition {
+            case .low: return .bottom
+            case .mid: return .center
+            case .high: return .top
+            }
+        }()
+
+        return ZStack(alignment: alignment) {
+            LinearGradient(
+                colors: [Color(white: 0.08), Color(white: 0.14), Color(white: 0.06)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            Text("ManiFlix — Xem phim mượt mà")
+                .font(.system(size: min(max(fontSize, 10), 26), weight: prefs.subtitleBold ? .bold : .regular))
+                .foregroundColor(textColor)
+                .shadow(
+                    color: prefs.subtitleStyle == .outline ? .black : (prefs.subtitleStyle == .shadow ? .black.opacity(0.9) : .clear),
+                    radius: prefs.subtitleStyle == .outline ? 1.5 : (prefs.subtitleStyle == .shadow ? 4 : 0),
+                    x: prefs.subtitleStyle == .shadow ? 1.5 : 0,
+                    y: prefs.subtitleStyle == .shadow ? 2.0 : 0
+                )
+                .padding(.horizontal, boxOpacity > 0 ? 10 : 4)
+                .padding(.vertical, boxOpacity > 0 ? 4 : 2)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.black.opacity(boxOpacity))
+                )
+                .padding(.vertical, 10)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 82)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    @ViewBuilder
+    private var subtitleCustomizationControls: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Cỡ chữ phụ đề")
+                Spacer()
+                Text("\(prefs.subtitleScale)%")
+                    .foregroundColor(.secondary)
+                    .monospacedDigit()
+            }
+            Slider(
+                value: Binding(
+                    get: { Double(prefs.subtitleScale) },
+                    set: { next in
+                        prefs.subtitleScale = Int(next.rounded())
+                        engine.applySubtitleStyle()
+                    }
+                ),
+                in: 60...200,
+                step: 5
+            )
+            .tint(prefs.currentAccentColor)
+        }
+
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Màu chữ")
+                .font(.subheadline)
+            HStack(spacing: 14) {
+                ForEach(AppPreferences.subtitleColorHexPresets, id: \.self) { hex in
+                    let selected = prefs.subtitleColorHex.caseInsensitiveCompare(hex) == .orderedSame
+                    Button {
+                        prefs.subtitleColorHex = hex
+                        engine.applySubtitleStyle()
+                        Haptics.impact(.light)
+                    } label: {
+                        ZStack {
+                            Circle()
+                                .fill(Color(hex: hex))
+                                .frame(width: 28, height: 28)
+                                .overlay(
+                                    Circle()
+                                        .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
+                                )
+                            if selected {
+                                Circle()
+                                    .strokeBorder(prefs.currentAccentColor, lineWidth: 2.5)
+                                    .frame(width: 35, height: 35)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer()
+            }
+            .padding(.vertical, 2)
+        }
+
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Kiểu nền & viền")
+                .font(.subheadline)
+            HStack(spacing: 6) {
+                ForEach(SubtitleStyleMode.allCases) { styleMode in
+                    let selected = (prefs.subtitleStyle == styleMode)
+                    Button {
+                        prefs.subtitleStyle = styleMode
+                        engine.applySubtitleStyle()
+                        Haptics.impact(.light)
+                    } label: {
+                        Text(styleMode.title(prefs.uiLanguage))
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .foregroundColor(selected ? ManiFlixTheme.accentInkColor : .white)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(selected ? prefs.currentAccentColor : Color.white.opacity(0.08))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+
+        Toggle("Chữ đậm (Bold)", isOn: Binding(
+            get: { prefs.subtitleBold },
+            set: { next in
+                prefs.subtitleBold = next
+                engine.applySubtitleStyle()
+                Haptics.impact(.light)
+            }
+        ))
+
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Vị trí dọc")
+                .font(.subheadline)
+            HStack(spacing: 6) {
+                ForEach(SubtitlePositionMode.allCases) { pos in
+                    let selected = (prefs.subtitlePosition == pos)
+                    Button {
+                        prefs.subtitlePosition = pos
+                        engine.applySubtitleStyle()
+                        Haptics.impact(.light)
+                    } label: {
+                        Text(pos.title(prefs.uiLanguage))
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .foregroundColor(selected ? ManiFlixTheme.accentInkColor : .white)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(selected ? prefs.currentAccentColor : Color.white.opacity(0.08))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+
+        Button(role: .destructive) {
+            prefs.resetSubtitleDefaults()
+            engine.applySubtitleStyle()
+            Haptics.impact(.light)
+        } label: {
+            Label("Đặt lại phụ đề mặc định", systemImage: "arrow.counterclockwise")
+        }
     }
 
     @ViewBuilder
@@ -1232,5 +1569,246 @@ struct ManiFlixPlayerView: View {
         case "credit": return Color(red: 0.96, green: 0.62, blue: 0.04)
         default: return Color(red: 0.03, green: 0.57, blue: 0.70)
         }
+    }
+}
+
+struct WatchmakerSpatialButton: View {
+    let isHeadphoneOutput: Bool
+    let accentColor: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            WatchmakerSpatialMorphCanvas(
+                morphProgress: isHeadphoneOutput ? 1.0 : 0.0,
+                isHeadphoneOutput: isHeadphoneOutput,
+                accentColor: accentColor
+            )
+            .animation(.spring(response: 0.72, dampingFraction: 0.80, blendDuration: 0.12), value: isHeadphoneOutput)
+        }
+        .buttonStyle(.plain)
+        .adaptiveGlassCapsule()
+        .accessibilityLabel(isHeadphoneOutput ? "Spatial Audio & Cài đặt phát" : "Cài đặt trình phát")
+    }
+}
+
+private struct WatchmakerSpatialMorphCanvas: View, Animatable {
+    var morphProgress: CGFloat
+    let isHeadphoneOutput: Bool
+    let accentColor: Color
+
+    var animatableData: CGFloat {
+        get { morphProgress }
+        set { morphProgress = newValue }
+    }
+
+    private static let spatialLetters: [String] = ["S", "p", "a", "t", "i", "a", "l"]
+
+    private func clamp01(_ v: CGFloat) -> CGFloat {
+        min(max(v, 0.0), 1.0)
+    }
+
+    private func smoothstep(_ edge0: CGFloat, _ edge1: CGFloat, _ x: CGFloat) -> CGFloat {
+        let t = clamp01((x - edge0) / max(edge1 - edge0, 0.0001))
+        return t * t * (3.0 - 2.0 * t)
+    }
+
+    private func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat {
+        a + (b - a) * t
+    }
+
+    var body: some View {
+        let clampedP = min(max(morphProgress, -0.02), 1.05)
+        let pillWidth = 36.0 + (108.0 - 36.0) * clamp01(clampedP)
+        let pauseIdle = isHeadphoneOutput && morphProgress > 0.996
+
+        TimelineView(.animation(minimumInterval: 1.0 / 120.0, paused: pauseIdle)) { timeline in
+            Canvas { context, size in
+                let p = clamp01(morphProgress)
+                let centerY = size.height * 0.5
+                let hubCenter = CGPoint(x: lerp(size.width * 0.5, 19.5, smoothstep(0.0, 0.35, p)), y: centerY)
+                let elapsed = CGFloat(timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600.0))
+
+                // 1. Watchmaker gear (18 fine micro-teeth, double precision rim, 3 radial 120° spokes, center axle ring)
+                let gearAlpha = 1.0 - smoothstep(0.24, 0.56, p)
+                let baseIdleAngle = elapsed * 0.32
+                let spinAcceleration = pow(p, 1.55) * .pi * 3.2
+                let gearAngle = baseIdleAngle + spinAcceleration
+
+                if gearAlpha > 0.005 {
+                    let gearScale = 1.0 - 0.14 * smoothstep(0.18, 0.56, p)
+                    context.drawLayer { layerCtx in
+                        layerCtx.opacity = Double(gearAlpha)
+                        layerCtx.translateBy(x: hubCenter.x, y: hubCenter.y)
+                        layerCtx.rotate(by: .radians(Double(gearAngle)))
+                        layerCtx.scaleBy(x: gearScale, y: gearScale)
+
+                        let rOuter: CGFloat = 9.3
+                        let rToothTip: CGFloat = 11.45
+                        let rInnerRim: CGFloat = 7.1
+                        let rAxle: CGFloat = 2.65
+
+                        // 18 precision trapezoidal micro-teeth
+                        let toothCount = 18
+                        let stepAngle = (2.0 * .pi) / CGFloat(toothCount)
+                        var teethPath = Path()
+                        for i in 0..<toothCount {
+                            let mid = CGFloat(i) * stepAngle
+                            let halfBase: CGFloat = stepAngle * 0.25
+                            let halfTip: CGFloat = stepAngle * 0.14
+
+                            let p0 = CGPoint(x: cos(mid - halfBase) * (rOuter - 0.25), y: sin(mid - halfBase) * (rOuter - 0.25))
+                            let p1 = CGPoint(x: cos(mid - halfTip) * rToothTip, y: sin(mid - halfTip) * rToothTip)
+                            let p2 = CGPoint(x: cos(mid + halfTip) * rToothTip, y: sin(mid + halfTip) * rToothTip)
+                            let p3 = CGPoint(x: cos(mid + halfBase) * (rOuter - 0.25), y: sin(mid + halfBase) * (rOuter - 0.25))
+
+                            teethPath.move(to: p0)
+                            teethPath.addLine(to: p1)
+                            teethPath.addLine(to: p2)
+                            teethPath.addLine(to: p3)
+                            teethPath.closeSubpath()
+                        }
+                        layerCtx.fill(teethPath, with: .color(.white))
+
+                        // Double precision rim
+                        let outerRim = Path(ellipseIn: CGRect(x: -rOuter, y: -rOuter, width: rOuter * 2.0, height: rOuter * 2.0))
+                        layerCtx.stroke(outerRim, with: .color(.white), lineWidth: 1.25)
+
+                        let innerRim = Path(ellipseIn: CGRect(x: -rInnerRim, y: -rInnerRim, width: rInnerRim * 2.0, height: rInnerRim * 2.0))
+                        layerCtx.stroke(innerRim, with: .color(.white.opacity(0.88)), lineWidth: 0.9)
+
+                        // 3 slender 120° radial spokes
+                        var spokesPath = Path()
+                        for s in 0..<3 {
+                            let a = CGFloat(s) * (2.0 * .pi / 3.0) - (.pi * 0.5)
+                            spokesPath.move(to: CGPoint(x: cos(a) * rAxle, y: sin(a) * rAxle))
+                            spokesPath.addLine(to: CGPoint(x: cos(a) * rInnerRim, y: sin(a) * rInnerRim))
+                        }
+                        layerCtx.stroke(spokesPath, with: .color(.white), style: StrokeStyle(lineWidth: 1.15, lineCap: .round))
+
+                        // Center axle ring + hub jewel dot
+                        let axleRing = Path(ellipseIn: CGRect(x: -rAxle, y: -rAxle, width: rAxle * 2.0, height: rAxle * 2.0))
+                        layerCtx.stroke(axleRing, with: .color(.white), lineWidth: 1.15)
+
+                        let jewelDot = Path(ellipseIn: CGRect(x: -0.9, y: -0.9, width: 1.8, height: 1.8))
+                        layerCtx.fill(jewelDot, with: .color(.white.opacity(0.9)))
+                    }
+                }
+
+                // 2. Luminous fan-out trails from micro-teeth & 3 spokes during transition
+                let trailEnvelope = sin(smoothstep(0.04, 0.72, p) * .pi)
+                if trailEnvelope > 0.01 {
+                    let spread = smoothstep(0.06, 0.72, p)
+                    let trailCount = 18
+                    for i in 0..<trailCount {
+                        let baseA = gearAngle + CGFloat(i) * (2.0 * .pi / CGFloat(trailCount))
+                        let isSpokeAligned = (i % 6 == 0)
+                        let rStart = lerp(8.5, 16.0, spread)
+                        let rEnd = rStart + (isSpokeAligned ? 7.5 : 4.2) * trailEnvelope
+                        let sweep = baseA + 0.35 * spread
+                        let driftX = spread * 14.0 * (0.25 + 0.75 * max(0, cos(baseA)))
+
+                        var trail = Path()
+                        trail.move(to: CGPoint(x: hubCenter.x + cos(baseA) * rStart + driftX * 0.25, y: hubCenter.y + sin(baseA) * rStart))
+                        trail.addQuadCurve(
+                            to: CGPoint(x: hubCenter.x + cos(sweep) * rEnd + driftX, y: hubCenter.y + sin(sweep) * rEnd),
+                            control: CGPoint(x: hubCenter.x + cos(baseA + 0.16) * ((rStart + rEnd) * 0.55) + driftX * 0.55, y: hubCenter.y + sin(baseA + 0.16) * ((rStart + rEnd) * 0.55))
+                        )
+                        let strokeColor = isSpokeAligned
+                            ? accentColor.opacity(Double(0.85 * trailEnvelope))
+                            : Color.white.opacity(Double(0.55 * trailEnvelope))
+                        context.stroke(
+                            trail,
+                            with: .color(strokeColor),
+                            style: StrokeStyle(lineWidth: isSpokeAligned ? 1.5 : 0.9, lineCap: .round)
+                        )
+                    }
+                }
+
+                // 3. AirPods Pro symbol + subtle acoustic wave arc
+                let podsT = smoothstep(0.28, 0.68, p)
+                if podsT > 0.005 {
+                    let podsCenter = CGPoint(x: lerp(hubCenter.x, 21.0, podsT), y: centerY)
+                    let podsScale = lerp(0.32, 1.0, podsT)
+                    let podsRot = lerp(-0.34, 0.0, podsT)
+                    let resolvedPods = context.resolve(
+                        Text(Image(systemName: "airpodspro"))
+                            .font(.system(size: 13.0, weight: .semibold))
+                            .foregroundColor(.white)
+                    )
+                    context.drawLayer { ctx in
+                        ctx.opacity = Double(smoothstep(0.0, 0.55, podsT))
+                        ctx.translateBy(x: podsCenter.x, y: podsCenter.y)
+                        ctx.rotate(by: .radians(Double(podsRot)))
+                        ctx.scaleBy(x: podsScale, y: podsScale)
+                        ctx.draw(resolvedPods, at: .zero, anchor: .center)
+                    }
+
+                    let waveT = smoothstep(0.45, 0.88, p)
+                    if waveT > 0.01 {
+                        for idx in 0..<2 {
+                            let radius: CGFloat = idx == 0 ? 11.2 : 14.0
+                            let waveAlpha = (idx == 0 ? 0.65 : 0.36) * waveT
+                            var arc = Path()
+                            arc.addArc(
+                                center: CGPoint(x: podsCenter.x + 1.5, y: podsCenter.y),
+                                radius: radius,
+                                startAngle: .degrees(-28),
+                                endAngle: .degrees(28),
+                                clockwise: false
+                            )
+                            context.stroke(
+                                arc,
+                                with: .color(idx == 0 ? Color.white.opacity(Double(waveAlpha)) : accentColor.opacity(Double(waveAlpha))),
+                                style: StrokeStyle(lineWidth: 1.15, lineCap: .round)
+                            )
+                        }
+                    }
+                }
+
+                // 4. "S p a t i a l" 7-letter spiral uncoil (0->1) and reverse "l a i t a p S" peel (1->0)
+                let resolvedLetters = Self.spatialLetters.map { ch in
+                    context.resolve(
+                        Text(ch)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(.white)
+                    )
+                }
+                let letterWidths = resolvedLetters.map { $0.measure(in: CGSize(width: 60, height: 30)).width }
+                let kerning: CGFloat = 0.5
+                var cursorX: CGFloat = 41.0
+                var targetCenters: [CGFloat] = []
+                for w in letterWidths {
+                    targetCenters.append(cursorX + w * 0.5)
+                    cursorX += w + kerning
+                }
+
+                for i in 0..<resolvedLetters.count {
+                    let start = 0.18 + CGFloat(i) * 0.068
+                    let end = start + 0.36
+                    let t = smoothstep(start, end, p)
+                    guard t > 0.004 else { continue }
+
+                    let inv = 1.0 - t
+                    let spiralAngle = inv * (.pi * 1.45 + CGFloat(i) * 0.34)
+                    let spiralRadius = inv * (9.5 + CGFloat(i) * 1.15)
+                    let curX = lerp(hubCenter.x, targetCenters[i], t) + cos(spiralAngle) * spiralRadius * 0.36
+                    let curY = centerY + sin(spiralAngle) * spiralRadius * 0.68
+                    let letterRot = inv * (i % 2 == 0 ? -0.92 : 0.92)
+                    let letterScale = 0.28 + 0.72 * t
+                    let letterAlpha = smoothstep(0.0, 0.42, t)
+
+                    context.drawLayer { ctx in
+                        ctx.opacity = Double(letterAlpha)
+                        ctx.translateBy(x: curX, y: curY)
+                        ctx.rotate(by: .radians(Double(letterRot)))
+                        ctx.scaleBy(x: letterScale, y: letterScale)
+                        ctx.draw(resolvedLetters[i], at: .zero, anchor: .center)
+                    }
+                }
+            }
+        }
+        .frame(width: pillWidth, height: 36)
+        .contentShape(Capsule())
     }
 }

@@ -1,9 +1,11 @@
 import Foundation
 import AVFoundation
 import AVKit
+import CoreMedia
 import MediaPlayer
 import Combine
 import UIKit
+import SwiftUI
 
 enum PlayerAspectMode: String, CaseIterable {
     case fitSafe
@@ -343,11 +345,12 @@ final class PlayerEngine: NSObject, ObservableObject {
         activeStreamURL = url.absoluteString
         let asset = AVURLAsset(url: url, options: [
             "AVURLAssetHTTPHeaderFieldsKey": [
-                "User-Agent": "ManiFlix/3.0.5 (iPhone; iOS 18.0)"
+                "User-Agent": "ManiFlix/3.1.0 (iPhone; iOS 18.0)"
             ]
         ])
         let item = AVPlayerItem(asset: asset)
         AudioSpatialEngine.shared.applySettings(to: item, player: player)
+        applySubtitleStyle(to: item)
         item.preferredForwardBufferDuration = 12
         player.automaticallyWaitsToMinimizeStalling = true
 
@@ -470,6 +473,8 @@ final class PlayerEngine: NSObject, ObservableObject {
                         self.seek(to: target)
                         self.showToast("Phát tiếp từ \(Self.formatTime(target))")
                     }
+                    self.applySubtitleStyle(to: observedItem)
+                    AudioSpatialEngine.shared.applyVolumeBoost(to: observedItem, player: self.player)
                     self.updateNowPlayingInfo()
                 case .failed:
                     let desc = observedItem.error?.localizedDescription ?? "Không tải được luồng phát"
@@ -554,8 +559,61 @@ final class PlayerEngine: NSObject, ObservableObject {
         } else if let avOpt = subtitleOptionsMap[id] {
             item.select(avOpt, in: group)
             selectedSubtitleId = id
+            applySubtitleStyle(to: item)
             let label = availableSubtitles.first(where: { $0.id == id })?.name ?? "Phụ đề"
             showToast("Phụ đề: \(label)")
+        }
+    }
+
+    func applySubtitleStyle(to targetItem: AVPlayerItem? = nil) {
+        guard let item = targetItem ?? player.currentItem else { return }
+        let prefs = AppPreferences.shared
+
+        let uiColor = UIColor(Color(hex: prefs.subtitleColorHex))
+        var r: CGFloat = 1.0
+        var g: CGFloat = 1.0
+        var b: CGFloat = 1.0
+        var a: CGFloat = 1.0
+        if !uiColor.getRed(&r, green: &g, blue: &b, alpha: &a) {
+            var white: CGFloat = 1.0
+            if uiColor.getWhite(&white, alpha: &a) {
+                r = white; g = white; b = white
+            }
+        }
+
+        let fontScale = Double(min(max(prefs.subtitleScale, 60), 200))
+        let verticalPct: Double = {
+            switch prefs.subtitlePosition {
+            case .low: return 92.0
+            case .mid: return 85.0
+            case .high: return 74.0
+            }
+        }()
+
+        var attrs: [String: Any] = [
+            kCMTextMarkupAttribute_RelativeFontSize as String: fontScale,
+            kCMTextMarkupAttribute_ForegroundColorARGB as String: [1.0, Double(r), Double(g), Double(b)],
+            kCMTextMarkupAttribute_BoldStyle as String: (prefs.subtitleBold ? kCFBooleanTrue! : kCFBooleanFalse!),
+            kCMTextMarkupAttribute_OrthogonalLinePositionPercentageRelativeToWritingDirection as String: verticalPct
+        ]
+
+        switch prefs.subtitleStyle {
+        case .outline:
+            attrs[kCMTextMarkupAttribute_CharacterEdgeStyle as String] = kCMTextMarkupCharacterEdgeStyle_Uniform
+            attrs[kCMTextMarkupAttribute_BackgroundColorARGB as String] = [0.0, 0.0, 0.0, 0.0]
+        case .shadow:
+            attrs[kCMTextMarkupAttribute_CharacterEdgeStyle as String] = kCMTextMarkupCharacterEdgeStyle_DropShadow
+            attrs[kCMTextMarkupAttribute_BackgroundColorARGB as String] = [0.0, 0.0, 0.0, 0.0]
+        case .box55:
+            attrs[kCMTextMarkupAttribute_CharacterEdgeStyle as String] = kCMTextMarkupCharacterEdgeStyle_None
+            attrs[kCMTextMarkupAttribute_BackgroundColorARGB as String] = [0.55, 0.0, 0.0, 0.0]
+        case .box85:
+            attrs[kCMTextMarkupAttribute_CharacterEdgeStyle as String] = kCMTextMarkupCharacterEdgeStyle_None
+            attrs[kCMTextMarkupAttribute_BackgroundColorARGB as String] = [0.85, 0.0, 0.0, 0.0]
+        }
+
+        if let rule = AVTextStyleRule(textMarkupAttributes: attrs) {
+            item.textStyleRules = [rule]
         }
     }
 
@@ -916,6 +974,12 @@ final class PlayerEngine: NSObject, ObservableObject {
             AudioSpatialEngine.shared.applySettings(to: item, player: player)
         }
         showToast(AudioSpatialEngine.shared.activeSpatialSummary)
+    }
+
+    func refreshVolumeBoost() {
+        if let item = player.currentItem {
+            AudioSpatialEngine.shared.applyVolumeBoost(to: item, player: player)
+        }
     }
 
     func showToast(_ text: String) {
