@@ -76,8 +76,15 @@ struct ManiFlixApp: App {
                 appState.deepLinkSlug = slug
                 let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
                 if comps?.queryItems?.contains(where: { $0.name == "resume" && $0.value == "1" }) == true {
-                    Task {
-                        await appState.quickWatch(slug: slug)
+                    if let engine = appState.activeEngine, engine.movie.slug == slug {
+                        appState.isPlayerPresented = true
+                        if !engine.isPlaying {
+                            engine.togglePlayPause()
+                        }
+                    } else {
+                        Task {
+                            await appState.quickWatch(slug: slug)
+                        }
                     }
                 }
             }

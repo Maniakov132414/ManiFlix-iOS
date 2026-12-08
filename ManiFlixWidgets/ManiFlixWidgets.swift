@@ -511,6 +511,7 @@ struct ManiFlixWidgetView: View {
             }
         }
         .redacted(reason: entry.isPlaceholder ? .placeholder : [])
+        .widgetURL(primaryItem.map(deepLink(for:)) ?? URL(string: "maniflix://home")!)
     }
 
     private var smallLayout: some View {
@@ -814,6 +815,7 @@ struct ManiFlixStandByWidgetView: View {
             }
         }
         .redacted(reason: entry.isPlaceholder ? .placeholder : [])
+        .widgetURL(primaryItem.map(deepLink(for:)) ?? URL(string: "maniflix://home")!)
     }
 
     private var primaryItem: WidgetFilmItem? {
@@ -964,7 +966,7 @@ struct ManiFlixStandByWidget: Widget {
 struct ManiFlixLiveActivityWidget: Widget {
     private static let appGroupSuite = "group.bond.maniakov.maniflix"
 
-    private func loadSharedPoster(_ fileName: String?) -> UIImage? {
+    private func loadSharedFile(_ fileName: String?) -> UIImage? {
         guard let name = fileName,
               !name.isEmpty,
               let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.appGroupSuite) else {
@@ -975,6 +977,25 @@ struct ManiFlixLiveActivityWidget: Widget {
         return UIImage(data: data)
     }
 
+    private func resolveVisual(state: ManiFlixNowPlayingAttributes.ContentState, attributes: ManiFlixNowPlayingAttributes) -> UIImage? {
+        if let fileImg = loadSharedFile(state.posterFileName ?? attributes.posterFileName) {
+            return fileImg
+        }
+        if let data = state.thumbnailJPEG, let microImg = UIImage(data: data) {
+            return microImg
+        }
+        return nil
+    }
+
+    private func resumeURL(for slug: String) -> URL {
+        let clean = slug.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty,
+              let encoded = clean.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else {
+            return URL(string: "maniflix://home")!
+        }
+        return URL(string: "maniflix://movie/\(encoded)?resume=1")!
+    }
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ManiFlixNowPlayingAttributes.self) { context in
             let safeDur = max(1, context.state.duration)
@@ -982,18 +1003,20 @@ struct ManiFlixLiveActivityWidget: Widget {
             let startDate = context.state.updatedAt.addingTimeInterval(-safeCur)
             let endDate = startDate.addingTimeInterval(safeDur)
             let ratio = min(max(safeCur / safeDur, 0), 1)
-            let poster = loadSharedPoster(context.attributes.posterFileName)
+            let visual = resolveVisual(state: context.state, attributes: context.attributes)
+            let tapURL = resumeURL(for: context.attributes.movieSlug)
 
             ZStack(alignment: .leading) {
-                if let img = poster {
+                if let img = visual {
                     Image(uiImage: img)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .blur(radius: 10)
                         .clipped()
                         .overlay(
                             LinearGradient(
-                                colors: [Color.black.opacity(0.75), Color.black.opacity(0.55), Color.black.opacity(0.88)],
+                                colors: [Color.black.opacity(0.68), Color.black.opacity(0.55), Color.black.opacity(0.88)],
                                 startPoint: .leading,
                                 endPoint: .trailing
                             )
@@ -1007,17 +1030,43 @@ struct ManiFlixLiveActivityWidget: Widget {
                 }
 
                 HStack(spacing: 12) {
-                    if let img = poster {
-                        Image(uiImage: img)
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                            .frame(width: 52, height: 68)
-                            .clipped()
-                            .cornerRadius(8)
+                    if let img = visual {
+                        if context.state.isLiveFrame {
+                            ZStack(alignment: .topLeading) {
+                                Image(uiImage: img)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fill)
+                                    .frame(width: 112, height: 64)
+                                    .clipped()
+                                    .cornerRadius(9)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.9)
+                                    )
+                                if context.state.isPlaying {
+                                    Circle()
+                                        .fill(widgetCrimson)
+                                        .frame(width: 7, height: 7)
+                                        .shadow(color: widgetCrimson, radius: 3)
+                                        .padding(5)
+                                }
+                            }
+                        } else {
+                            Image(uiImage: img)
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                                .frame(width: 50, height: 72)
+                                .clipped()
+                                .cornerRadius(8)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .strokeBorder(Color.white.opacity(0.20), lineWidth: 0.8)
+                                )
+                        }
                     } else {
                         RoundedRectangle(cornerRadius: 8)
                             .fill(widgetCrimson.opacity(0.25))
-                            .frame(width: 52, height: 68)
+                            .frame(width: 50, height: 72)
                             .overlay(
                                 Image(systemName: "film.fill")
                                     .foregroundColor(widgetCrimson)
@@ -1026,8 +1075,8 @@ struct ManiFlixLiveActivityWidget: Widget {
 
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 6) {
-                            Text(context.state.isPlaying ? "ĐANG PHÁT" : "TẠM DỪNG")
-                                .font(.system(size: 9, weight: .heavy))
+                            Text(context.state.isPlaying ? (context.state.isLiveFrame ? "ĐANG CHIẾU" : "ĐANG PHÁT") : "TẠM DỪNG")
+                                .font(.system(size: 8.5, weight: .heavy))
                                 .foregroundColor(.white)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
@@ -1035,7 +1084,20 @@ struct ManiFlixLiveActivityWidget: Widget {
                                 .cornerRadius(4)
                             Text("ManiFlix")
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundColor(Color(white: 0.78))
+                                .foregroundColor(Color(white: 0.82))
+                            Spacer(minLength: 4)
+                            Link(destination: tapURL) {
+                                HStack(spacing: 3) {
+                                    Text("Xem tiếp")
+                                    Image(systemName: "play.fill")
+                                }
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(widgetCrimson.opacity(0.92))
+                                .clipShape(Capsule())
+                            }
                         }
 
                         Text(context.attributes.movieTitle)
@@ -1044,8 +1106,8 @@ struct ManiFlixLiveActivityWidget: Widget {
                             .lineLimit(1)
 
                         Text(context.state.episodeName)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundColor(Color(white: 0.8))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(Color(white: 0.82))
                             .lineLimit(1)
 
                         if context.state.isPlaying && endDate > Date() {
@@ -1061,8 +1123,9 @@ struct ManiFlixLiveActivityWidget: Widget {
                         }
                     }
                 }
-                .padding(14)
+                .padding(13)
             }
+            .widgetURL(tapURL)
             .activityBackgroundTint(Color.black.opacity(0.85))
             .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
@@ -1070,10 +1133,12 @@ struct ManiFlixLiveActivityWidget: Widget {
             let safeCur = min(max(0, context.state.currentTime), safeDur)
             let startDate = context.state.updatedAt.addingTimeInterval(-safeCur)
             let endDate = startDate.addingTimeInterval(safeDur)
+            let visual = resolveVisual(state: context.state, attributes: context.attributes)
+            let tapURL = resumeURL(for: context.attributes.movieSlug)
 
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Text(context.state.isPlaying ? "ĐANG PHÁT" : "TẠM DỪNG")
+                    Text(context.state.isPlaying ? "ĐANG CHIẾU" : "TẠM DỪNG")
                         .font(.system(size: 9, weight: .heavy))
                         .foregroundColor(widgetCrimson)
                         .padding(.leading, 4)
@@ -1085,21 +1150,31 @@ struct ManiFlixLiveActivityWidget: Widget {
                         .lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(context.attributes.movieTitle)
-                            .font(.subheadline.weight(.bold))
-                            .foregroundColor(.white)
-                            .lineLimit(1)
-                        if context.state.isPlaying && endDate > Date() {
-                            ProgressView(timerInterval: startDate...endDate, countsDown: false) {
-                                EmptyView()
-                            } currentValueLabel: {
-                                EmptyView()
-                            }
-                            .tint(widgetCrimson)
-                        } else {
-                            ProgressView(value: min(max(safeCur / safeDur, 0), 1))
+                    HStack(spacing: 10) {
+                        if let img = visual {
+                            Image(uiImage: img)
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                                .frame(width: context.state.isLiveFrame ? 58 : 34, height: 34)
+                                .clipped()
+                                .cornerRadius(6)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(context.attributes.movieTitle)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+                            if context.state.isPlaying && endDate > Date() {
+                                ProgressView(timerInterval: startDate...endDate, countsDown: false) {
+                                    EmptyView()
+                                } currentValueLabel: {
+                                    EmptyView()
+                                }
                                 .tint(widgetCrimson)
+                            } else {
+                                ProgressView(value: min(max(safeCur / safeDur, 0), 1))
+                                    .tint(widgetCrimson)
+                            }
                         }
                     }
                     .padding(.top, 2)
@@ -1117,6 +1192,7 @@ struct ManiFlixLiveActivityWidget: Widget {
                     .font(.caption2)
                     .foregroundColor(widgetCrimson)
             }
+            .widgetURL(tapURL)
         }
     }
 }

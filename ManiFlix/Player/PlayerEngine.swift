@@ -1,8 +1,10 @@
 import Foundation
 import AVFoundation
 import AVKit
+import CoreImage
 import CoreMedia
 import MediaPlayer
+import QuartzCore
 import Combine
 import UIKit
 import SwiftUI
@@ -134,6 +136,10 @@ final class PlayerEngine: NSObject, ObservableObject {
     private var hasDetachedLayerForBackground: Bool = false
     private var artworkImage: UIImage?
     private var fillArtworkImage: UIImage?
+    private var videoOutput: AVPlayerItemVideoOutput?
+    private var latestLiveFrameImage: UIImage?
+    private var lastLiveFramePushAt: CFTimeInterval = 0
+    private lazy var liveFrameCIContext = CIContext(options: [.useSoftwareRenderer: false])
     private var remoteCommandsConfigured = false
     private var usingCleanSource = true
     private var didFailoverThisEpisode = false
@@ -198,6 +204,10 @@ final class PlayerEngine: NSObject, ObservableObject {
             Task { @MainActor in
                 guard let self = self else { return }
                 if AppPreferences.shared.lockScreenBackgroundPlayback && !self.isPiPActive && self.isPlaying {
+                    if let snap = self.captureCurrentVideoFrame() {
+                        self.latestLiveFrameImage = snap
+                        self.lastLiveFramePushAt = CACurrentMediaTime()
+                    }
                     self.hasDetachedLayerForBackground = true
                     self.playerLayer.player = nil
                     self.updateNowPlayingInfo(syncActivity: true)
@@ -406,12 +416,19 @@ final class PlayerEngine: NSObject, ObservableObject {
         }
 
         activeStreamURL = url.absoluteString
+        latestLiveFrameImage = nil
+        lastLiveFramePushAt = 0
         let asset = AVURLAsset(url: url, options: [
             "AVURLAssetHTTPHeaderFieldsKey": [
-                "User-Agent": "ManiFlix/3.2.1 (iPhone; iOS 18.0)"
+                "User-Agent": "ManiFlix/3.2.2 (iPhone; iOS 18.0)"
             ]
         ])
         let item = AVPlayerItem(asset: asset)
+        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)
+        ])
+        item.add(output)
+        self.videoOutput = output
         AudioSpatialEngine.shared.applySettings(to: item, player: player)
         applySubtitleStyle(to: item)
         item.preferredForwardBufferDuration = 8
@@ -580,6 +597,13 @@ final class PlayerEngine: NSObject, ObservableObject {
                     }
                     self.evaluateAdAndIntroMarkers(at: sec)
                     self.maybeSyncHistory(at: sec)
+                    if self.isPlaying && !self.isBuffering && (CACurrentMediaTime() - self.lastLiveFramePushAt) >= 2.5 {
+                        if let frame = self.captureCurrentVideoFrame() {
+                            self.latestLiveFrameImage = frame
+                            self.lastLiveFramePushAt = CACurrentMediaTime()
+                            self.updateNowPlayingInfo(syncActivity: true)
+                        }
+                    }
                 }
             }
         }
@@ -918,6 +942,24 @@ final class PlayerEngine: NSObject, ObservableObject {
         }
     }
 
+    private func captureCurrentVideoFrame() -> UIImage? {
+        guard let output = videoOutput else { return nil }
+        let itemTime = output.itemTime(forHostTime: CACurrentMediaTime())
+        guard itemTime.isValid, output.hasNewPixelBuffer(forItemTime: itemTime),
+              let pb = output.copyPixelBuffer(forItemTime: itemTime, itemTimeForDisplay: nil) else {
+            return nil
+        }
+        let ciImage = CIImage(cvPixelBuffer: pb)
+        let extent = ciImage.extent
+        guard extent.width > 0, extent.height > 0 else { return nil }
+        let scale = min(1.0, 320.0 / extent.width)
+        let scaledCI = scale < 1.0 ? ciImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale)) : ciImage
+        guard let cgImg = liveFrameCIContext.createCGImage(scaledCI, from: scaledCI.extent) else {
+            return nil
+        }
+        return UIImage(cgImage: cgImg)
+    }
+
     private func updateNowPlayingInfo(syncActivity: Bool = false) {
         let epTitle = currentEpisode?.name ?? "ManiFlix"
         var info: [String: Any] = [
@@ -935,12 +977,14 @@ final class PlayerEngine: NSObject, ObservableObject {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         if syncActivity {
             LiveActivityManager.shared.startOrUpdate(
+                movieSlug: movie.slug,
                 movieTitle: movie.name,
                 episodeName: epTitle,
                 currentTime: currentTime,
                 duration: duration,
                 isPlaying: isPlaying,
-                posterImage: fillArtworkImage ?? artworkImage
+                liveFrameImage: latestLiveFrameImage,
+                posterImage: artworkImage ?? fillArtworkImage
             )
         }
     }
@@ -1123,6 +1167,7 @@ final class PlayerEngine: NSObject, ObservableObject {
 
     private func cleanupObservers() {
         stallTimer?.cancel()
+        videoOutput = nil
         if let obs = timeObserver {
             player.removeTimeObserver(obs)
             timeObserver = nil
