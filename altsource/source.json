@@ -23,12 +23,23 @@
       "tintColor": "#FA2D48",
       "category": "entertainment",
       "type": 1,
-      "version": "3.2.0",
-      "versionDate": "2026-12-06T12:30:00Z",
-      "versionDescription": "Mũi tên chuyển slide Hero, bình luận & thích phim, thông báo nổi mới và giao diện mượt mà hơn.",
-      "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.2.0/ManiFlix-iOS17-NoPlug.ipa",
+      "version": "3.3.0",
+      "versionDate": "2026-12-14T03:00:00Z",
+      "versionDescription": "Biểu tượng 3D Studio mới, 9 biểu tượng lễ hội tự động theo mùa cùng banner & hàng phim đề xuất theo sự kiện trên Trang chủ.",
+      "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.3.0/ManiFlix-iOS17-NoPlug.ipa",
       "size": 3814664,
       "versions": [
+        {
+          "version": "3.3.0",
+          "buildVersion": "330",
+          "date": "2026-12-14",
+          "versionDate": "2026-12-14",
+          "localizedDescription": "Biểu tượng 3D Studio mới, 9 biểu tượng lễ hội tự động theo mùa cùng banner & hàng phim đề xuất theo sự kiện trên Trang chủ.",
+          "versionDescription": "Biểu tượng 3D Studio mới, 9 biểu tượng lễ hội tự động theo mùa cùng banner & hàng phim đề xuất theo sự kiện trên Trang chủ.",
+          "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.3.0/ManiFlix-iOS17-NoPlug.ipa",
+          "size": 3814664,
+          "minOSVersion": "17.0"
+        },
         {
           "version": "3.2.0",
           "buildVersion": "320",
@@ -102,12 +113,23 @@
       "tintColor": "#FA2D48",
       "category": "entertainment",
       "type": 1,
-      "version": "3.2.0",
-      "versionDate": "2026-12-06T12:30:00Z",
-      "versionDescription": "Mũi tên chuyển slide Hero, bình luận & thích phim, thông báo nổi mới và giao diện mượt mà hơn.",
-      "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.2.0/ManiFlix-iOS17-Full.ipa",
+      "version": "3.3.0",
+      "versionDate": "2026-12-14T03:00:00Z",
+      "versionDescription": "Biểu tượng 3D Studio mới, 9 biểu tượng lễ hội tự động theo mùa cùng banner & hàng phim đề xuất theo sự kiện trên Trang chủ.",
+      "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.3.0/ManiFlix-iOS17-Full.ipa",
       "size": 3900562,
       "versions": [
+        {
+          "version": "3.3.0",
+          "buildVersion": "330",
+          "date": "2026-12-14",
+          "versionDate": "2026-12-14",
+          "localizedDescription": "Biểu tượng 3D Studio mới, 9 biểu tượng lễ hội tự động theo mùa cùng banner & hàng phim đề xuất theo sự kiện trên Trang chủ.",
+          "versionDescription": "Biểu tượng 3D Studio mới, 9 biểu tượng lễ hội tự động theo mùa cùng banner & hàng phim đề xuất theo sự kiện trên Trang chủ.",
+          "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.3.0/ManiFlix-iOS17-Full.ipa",
+          "size": 3900562,
+          "minOSVersion": "17.0"
+        },
         {
           "version": "3.2.0",
           "buildVersion": "320",
@@ -181,12 +203,23 @@
       "tintColor": "#FA2D48",
       "category": "entertainment",
       "type": 1,
-      "version": "3.2.0",
-      "versionDate": "2026-12-06T12:30:00Z",
-      "versionDescription": "Mũi tên chuyển slide Hero, bình luận & thích phim, thông báo nổi mới và giao diện mượt mà hơn.",
-      "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.2.0/ManiFlix-Legacy-iOS15-NoPlug.ipa",
+      "version": "3.3.0",
+      "versionDate": "2026-12-14T03:00:00Z",
+      "versionDescription": "Biểu tượng 3D Studio mới, 9 biểu tượng lễ hội tự động theo mùa cùng banner & hàng phim đề xuất theo sự kiện trên Trang chủ.",
+      "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.3.0/ManiFlix-Legacy-iOS15-NoPlug.ipa",
       "size": 3817469,
       "versions": [
+        {
+          "version": "3.3.0",
+          "buildVersion": "330",
+          "date": "2026-12-14",
+          "versionDate": "2026-12-14",
+          "localizedDescription": "Biểu tượng 3D Studio mới, 9 biểu tượng lễ hội tự động theo mùa cùng banner & hàng phim đề xuất theo sự kiện trên Trang chủ.",
+          "versionDescription": "Biểu tượng 3D Studio mới, 9 biểu tượng lễ hội tự động theo mùa cùng banner & hàng phim đề xuất theo sự kiện trên Trang chủ.",
+          "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.3.0/ManiFlix-Legacy-iOS15-NoPlug.ipa",
+          "size": 3817469,
+          "minOSVersion": "15.0"
+        },
         {
           "version": "3.2.0",
           "buildVersion": "320",
@@ -260,12 +293,23 @@
       "tintColor": "#FA2D48",
       "category": "entertainment",
       "type": 1,
-      "version": "3.2.0",
-      "versionDate": "2026-12-06T12:30:00Z",
-      "versionDescription": "Mũi tên chuyển slide Hero, bình luận & thích phim, thông báo nổi mới và giao diện mượt mà hơn.",
-      "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.2.0/ManiFlix-Legacy-iOS15-Full.ipa",
+      "version": "3.3.0",
+      "versionDate": "2026-12-14T03:00:00Z",
+      "versionDescription": "Biểu tượng 3D Studio mới, 9 biểu tượng lễ hội tự động theo mùa cùng banner & hàng phim đề xuất theo sự kiện trên Trang chủ.",
+      "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.3.0/ManiFlix-Legacy-iOS15-Full.ipa",
       "size": 3906262,
       "versions": [
+        {
+          "version": "3.3.0",
+          "buildVersion": "330",
+          "date": "2026-12-14",
+          "versionDate": "2026-12-14",
+          "localizedDescription": "Biểu tượng 3D Studio mới, 9 biểu tượng lễ hội tự động theo mùa cùng banner & hàng phim đề xuất theo sự kiện trên Trang chủ.",
+          "versionDescription": "Biểu tượng 3D Studio mới, 9 biểu tượng lễ hội tự động theo mùa cùng banner & hàng phim đề xuất theo sự kiện trên Trang chủ.",
+          "downloadURL": "https://github.com/Maniakov132414/ManiFlix-iOS/releases/download/v3.3.0/ManiFlix-Legacy-iOS15-Full.ipa",
+          "size": 3906262,
+          "minOSVersion": "15.0"
+        },
         {
           "version": "3.2.0",
           "buildVersion": "320",
@@ -332,10 +376,10 @@
   ],
   "news": [
     {
-      "title": "ManiFlix 3.2.0",
-      "identifier": "maniflix-v3-2-0",
-      "caption": "Mũi tên chuyển slide Hero, bình luận & thích phim, thông báo nổi mới và giao diện mượt mà hơn.",
-      "date": "2026-12-06",
+      "title": "ManiFlix 3.3.0",
+      "identifier": "maniflix-v3-3-0",
+      "caption": "Biểu tượng 3D Studio mới, 9 biểu tượng lễ hội tự động theo mùa cùng banner & hàng phim đề xuất theo sự kiện trên Trang chủ.",
+      "date": "2026-12-14",
       "tintColor": "#FA2D48",
       "notify": false
     }

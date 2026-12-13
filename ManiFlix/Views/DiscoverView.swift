@@ -110,6 +110,7 @@ struct MoviePosterCard: View {
 struct DiscoverView: View {
     @ObservedObject private var prefs = AppPreferences.shared
     @ObservedObject private var appState = AppState.shared
+    @ObservedObject private var seasonal = SeasonalThemeManager.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -143,6 +144,12 @@ struct DiscoverView: View {
     }
     private var visibleAnime: [MovieItem] {
         animeMovies.filter { !appState.isBlocked(slug: $0.slug) }
+    }
+    private var visibleSeasonalMovies: [MovieItem] {
+        seasonal.movies.filter { !appState.isBlocked(slug: $0.slug) }
+    }
+    private var shouldShowSeasonal: Bool {
+        prefs.seasonalThemeEnabled && seasonal.hasActiveSeason
     }
 
     private var currentAmbientURL: URL? {
@@ -192,6 +199,10 @@ struct DiscoverView: View {
                         categoryChipsBar
 
                         if selectedCategory == .all {
+                            if shouldShowSeasonal {
+                                seasonalGreetingBanner
+                            }
+
                             if !visibleHero.isEmpty {
                                 let featured = Array(visibleHero.prefix(5))
                                 VStack(spacing: 10) {
@@ -290,6 +301,13 @@ struct DiscoverView: View {
                                 continueWatchingRail
                             }
 
+                            if shouldShowSeasonal && !visibleSeasonalMovies.isEmpty {
+                                horizontalRail(
+                                    title: seasonal.localizedSeasonTitle(uiLanguage: prefs.uiLanguage),
+                                    items: visibleSeasonalMovies
+                                )
+                            }
+
                             horizontalRail(title: "Phim bộ mới", items: visibleSeries)
                             horizontalRail(title: "Phim lẻ tuyển chọn", items: visibleSingle)
                             horizontalRail(title: "Hoạt hình & Anime", items: visibleAnime)
@@ -334,7 +352,9 @@ struct DiscoverView: View {
         }
         .refreshable {
             if selectedCategory == .all {
-                await loadAll(forceRefresh: true)
+                async let catalogTask: Void = loadAll(forceRefresh: true)
+                async let seasonalTask: Void = seasonal.syncIfNeeded(force: true)
+                _ = await (catalogTask, seasonalTask)
             } else {
                 await loadCategoryFeed(for: selectedCategory, reset: true)
             }
@@ -512,6 +532,65 @@ struct DiscoverView: View {
         )
         .padding(.horizontal, 16)
         .movieCardContextMenu(movie)
+    }
+
+    private var seasonalGreetingBanner: some View {
+        let tint = seasonal.seasonTintColor
+        return HStack(spacing: 12) {
+            Group {
+                if let iconURL = seasonal.headerIconURL {
+                    CachedPosterImage(url: iconURL, contentMode: .fill, maxPixelSize: 160)
+                        .frame(width: 42, height: 42)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                } else {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(tint.opacity(0.20))
+                        Image(systemName: seasonal.seasonSymbolName)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(tint)
+                    }
+                    .frame(width: 42, height: 42)
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(tint.opacity(0.35), lineWidth: 0.8)
+            )
+
+            VStack(alignment: .leading, spacing: 2.5) {
+                HStack(spacing: 5) {
+                    Image(systemName: seasonal.seasonSymbolName)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(tint)
+                    Text(seasonal.localizedSeasonTitle(uiLanguage: prefs.uiLanguage))
+                        .font(.subheadline.weight(.bold))
+                        .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                        .lineLimit(1)
+                }
+
+                Text(seasonal.localizedGreetingText(uiLanguage: prefs.uiLanguage))
+                    .font(.caption)
+                    .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                    .lineLimit(2)
+            }
+
+            Spacer(minLength: 4)
+
+            if !visibleSeasonalMovies.isEmpty {
+                Text("\(visibleSeasonalMovies.count) phim")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundColor(tint)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(tint.opacity(0.14))
+                    .clipShape(Capsule())
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .adaptiveGlassCard(cornerRadius: 15, interactive: false, tint: tint)
+        .padding(.horizontal, 16)
     }
 
     private var continueWatchingRail: some View {

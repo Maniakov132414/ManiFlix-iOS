@@ -31,12 +31,14 @@ struct ManiFlixApp: App {
                     async let sessionTask: Void = appState.bootstrapSession()
                     async let noticeTask: Void = appState.refreshActiveAnnouncement()
                     async let updateTask: Void = updates.checkForUpdates(manual: false)
-                    _ = await (sessionTask, noticeTask, updateTask)
+                    async let seasonalTask: Void = SeasonalThemeManager.shared.syncIfNeeded()
+                    _ = await (sessionTask, noticeTask, updateTask, seasonalTask)
                 }
                 .onChange(of: scenePhase) { phase in
                     if phase == .active {
                         Task {
                             await appState.refreshActiveAnnouncement()
+                            await SeasonalThemeManager.shared.syncIfNeeded()
                         }
                     }
                 }

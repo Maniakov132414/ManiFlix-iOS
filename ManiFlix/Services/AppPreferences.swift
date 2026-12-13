@@ -470,6 +470,8 @@ final class AppPreferences: ObservableObject {
     @Published var dismissedNoticeId: String {
         didSet { defaults.set(dismissedNoticeId, forKey: "pref.dismissedNoticeId") }
     }
+    @AppStorage("pref.seasonalThemeEnabled") var seasonalThemeEnabled: Bool = true
+    @AppStorage("pref.autoSeasonalIconEnabled") var autoSeasonalIconEnabled: Bool = true
 
     func tr(_ vi: String, _ en: String) -> String {
         uiLanguage == "en" ? en : vi
@@ -788,6 +790,8 @@ final class AppPreferences: ObservableObject {
         widgetFeedMode = .smart
         lockScreenBackgroundPlayback = true
         volumeBoostPct = 100
+        seasonalThemeEnabled = true
+        autoSeasonalIconEnabled = true
         resetSubtitleDefaults()
     }
 

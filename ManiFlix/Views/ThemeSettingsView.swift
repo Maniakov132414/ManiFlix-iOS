@@ -3,6 +3,7 @@ import SwiftUI
 struct ThemeSettingsView: View {
     @ObservedObject private var prefs = AppPreferences.shared
     @ObservedObject private var appState = AppState.shared
+    @ObservedObject private var seasonal = SeasonalThemeManager.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var isSyncingTheme = false
 
@@ -165,6 +166,44 @@ struct ThemeSettingsView: View {
                 }
 
                 Toggle("Rung phản hồi", isOn: $prefs.hapticsEnabled)
+            }
+
+            Section {
+                Toggle("Giao diện & tuyển tập theo mùa", isOn: $prefs.seasonalThemeEnabled)
+                Toggle("Tự động đổi icon theo mùa", isOn: $prefs.autoSeasonalIconEnabled)
+                    .onChange(of: prefs.autoSeasonalIconEnabled) { enabled in
+                        Task {
+                            if enabled {
+                                await seasonal.syncIfNeeded(force: true)
+                            } else {
+                                seasonal.resetToDefaultIconIfNeeded()
+                            }
+                        }
+                    }
+
+                Button {
+                    Haptics.impact(.light)
+                    Task {
+                        await seasonal.syncIfNeeded(force: true)
+                    }
+                } label: {
+                    HStack {
+                        Label("Làm mới chủ đề theo mùa", systemImage: "sparkles")
+                        Spacer()
+                        if seasonal.isLoading {
+                            ProgressView().scaleEffect(0.8)
+                        } else if seasonal.hasActiveSeason {
+                            Text(seasonal.localizedSeasonTitle(uiLanguage: prefs.uiLanguage))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            } header: {
+                Text("Chủ đề theo mùa & Biểu tượng")
+            } footer: {
+                Text("Tự động đồng bộ banner lễ hội, danh sách phim gợi ý và biểu tượng ứng dụng trên màn hình chính theo sự kiện.")
             }
 
             if appState.isLoggedIn {
