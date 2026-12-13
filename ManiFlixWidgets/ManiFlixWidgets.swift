@@ -511,7 +511,6 @@ struct ManiFlixWidgetView: View {
             }
         }
         .redacted(reason: entry.isPlaceholder ? .placeholder : [])
-        .widgetURL(primaryItem.map(deepLink(for:)) ?? URL(string: "maniflix://home")!)
     }
 
     private var smallLayout: some View {
