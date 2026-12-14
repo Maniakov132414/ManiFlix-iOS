@@ -3,7 +3,7 @@
   "identifier": "bond.maniakov.repo",
   "subtitle": "Rạp Phim Online cho iOS",
   "description": "Nguồn cài đặt và tự động cập nhật ứng dụng ManiFlix (.ipa) cho ESign, Feather, SideStore và AltStore.",
-  "sourceURL": "https://phim.maniakov.bond/repo.json",
+  "sourceURL": "https://raw.githubusercontent.com/Maniakov132414/ManiFlix-iOS/main/altsource/source.json",
   "iconURL": "https://phim.maniakov.bond/app-icon-512.png",
   "headerURL": "https://phim.maniakov.bond/app-icon-512.png",
   "website": "https://phim.maniakov.bond",
