@@ -3,6 +3,7 @@ import SwiftUI
 struct MovieDetailView: View {
     let slug: String
     let seedMovie: MovieItem?
+    var seedOverview: String? = nil
 
     @ObservedObject private var prefs = AppPreferences.shared
     @ObservedObject private var appState = AppState.shared
@@ -18,6 +19,7 @@ struct MovieDetailView: View {
     @State private var isFranchiseExpanded = true
     @State private var isLoading = true
     @State private var errorMsg: String?
+    @State private var secondaryTask: Task<Void, Never>?
 
     private var isTwoPane: Bool {
         containerWidth >= 640
@@ -45,17 +47,9 @@ struct MovieDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if isLoading {
-                        headerBanner
-                        ProgressView()
-                            .tint(prefs.currentAccentColor)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 32)
+                        loadingContentView
                     } else if let err = errorMsg {
-                        headerBanner
-                        Text(err)
-                            .font(.subheadline)
-                            .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
-                            .padding(.horizontal, 16)
+                        errorRetryContentView(err)
                     } else if let movie = detail {
                         if isTwoPane {
                             HStack(alignment: .top, spacing: 28) {
@@ -121,6 +115,107 @@ struct MovieDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: slug) {
             await loadDetail()
+        }
+        .onDisappear {
+            secondaryTask?.cancel()
+            secondaryTask = nil
+        }
+    }
+
+    @ViewBuilder
+    private var loadingContentView: some View {
+        let trimmedSeedOverview = (seedOverview ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        headerBanner
+        if let seed = seedMovie {
+            seedMetadataBadges(movie: seed)
+        }
+        HStack(spacing: 10) {
+            ProgressView()
+                .tint(prefs.currentAccentColor)
+            Text(prefs.tr("Đang tải danh sách tập...", "Loading episodes..."))
+                .font(.subheadline.weight(.medium))
+                .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 16)
+        .adaptiveGlassCard(cornerRadius: 14)
+        .padding(.horizontal, isTwoPane ? 20 : 16)
+
+        if !trimmedSeedOverview.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(prefs.tr("Giới thiệu", "Synopsis"))
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                Text(trimmedSeedOverview)
+                    .font(.subheadline)
+                    .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                    .lineSpacing(3.5)
+            }
+            .padding(.horizontal, isTwoPane ? 20 : 16)
+        }
+    }
+
+    @ViewBuilder
+    private func errorRetryContentView(_ err: String) -> some View {
+        headerBanner
+        if let seed = seedMovie {
+            seedMetadataBadges(movie: seed)
+        }
+        VStack(spacing: 12) {
+            Image(systemName: "wifi.slash")
+                .font(.title2)
+                .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+            Text(err)
+                .font(.subheadline)
+                .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                .multilineTextAlignment(.center)
+            Button {
+                Task { await loadDetail() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.subheadline.weight(.semibold))
+                    Text(prefs.tr("Thử lại", "Retry"))
+                        .font(.subheadline.weight(.semibold))
+                }
+                .foregroundColor(ManiFlixTheme.accentInkColor)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(prefs.currentAccentColor)
+                )
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(18)
+        .adaptiveGlassCard(cornerRadius: 16)
+        .padding(.horizontal, isTwoPane ? 20 : 16)
+    }
+
+    private func seedMetadataBadges(movie: MovieItem) -> some View {
+        let hasBadges = (movie.quality?.isEmpty == false) ||
+            (movie.episode_current?.isEmpty == false) ||
+            !(movie.country ?? []).isEmpty ||
+            !(movie.category ?? []).isEmpty
+
+        return Group {
+            if hasBadges {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 7) {
+                        if let q = movie.quality, !q.isEmpty { badgePill(q) }
+                        if let ep = movie.episode_current, !ep.isEmpty { badgePill(ep) }
+                        ForEach((movie.country ?? []).prefix(3)) { c in
+                            if let name = c.name, !name.isEmpty { badgePill(name) }
+                        }
+                        ForEach((movie.category ?? []).prefix(5)) { cat in
+                            if let name = cat.name, !name.isEmpty { badgePill(name) }
+                        }
+                    }
+                    .padding(.horizontal, isTwoPane ? 20 : 16)
+                }
+            }
         }
     }
 
@@ -507,25 +602,46 @@ struct MovieDetailView: View {
     }
 
     private func loadDetail() async {
+        secondaryTask?.cancel()
+        secondaryTask = nil
         isLoading = true
         errorMsg = nil
+        detail = nil
+        servers = []
+        franchiseMeta = nil
+        franchiseSeasons = []
         relatedMovies = []
+        selectedServerIdx = 0
+
         do {
             let res = try await ManiFlixAPI.shared.fetchMovieDetail(slug: slug)
-            self.detail = res.movie
-            self.servers = res.episodes ?? []
-            isLoading = false
-            async let franchiseTask = ManiFlixAPI.shared.fetchFranchise(slug: slug)
-            async let relatedTask: Void = loadRelatedMovies(for: res.movie)
-            if let fr = try? await franchiseTask {
-                self.franchiseMeta = fr
-                self.franchiseSeasons = TitleLocalizer.sortFranchiseSeasons(fr.seasons ?? [], baseTitle: fr.baseTitle)
+            guard !Task.isCancelled else { return }
+            guard let movie = res.movie else {
+                self.errorMsg = (res.msg?.isEmpty == false) ? res.msg : prefs.tr("Không tìm thấy thông tin phim.", "Movie details unavailable.")
+                self.isLoading = false
+                return
             }
-            _ = await relatedTask
+
+            self.detail = movie
+            self.servers = res.episodes ?? []
+            self.isLoading = false
+
+            let targetSlug = slug
+            secondaryTask = Task {
+                async let franchiseTask = ManiFlixAPI.shared.fetchFranchise(slug: targetSlug)
+                async let relatedTask: Void = loadRelatedMovies(for: movie)
+                if let fr = try? await franchiseTask, !Task.isCancelled {
+                    self.franchiseMeta = fr
+                    self.franchiseSeasons = TitleLocalizer.sortFranchiseSeasons(fr.seasons ?? [], baseTitle: fr.baseTitle)
+                }
+                _ = await relatedTask
+            }
         } catch {
-            self.errorMsg = error.localizedDescription
+            if !Task.isCancelled {
+                self.errorMsg = error.localizedDescription
+                self.isLoading = false
+            }
         }
-        isLoading = false
     }
 
     private func loadRelatedMovies(for movie: MovieDetail?) async {
@@ -556,6 +672,7 @@ struct MovieDetailView: View {
             }
         }
 
+        guard !Task.isCancelled else { return }
         self.relatedMovies = Array(
             candidates
                 .filter { $0.slug != slug && !appState.isBlocked(slug: $0.slug) }

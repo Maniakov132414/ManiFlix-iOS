@@ -110,7 +110,7 @@ final class WidgetSyncBridge {
         req.httpMethod = "POST"
         req.timeoutInterval = 10
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("ManiFlix/3.3.1", forHTTPHeaderField: "User-Agent")
+        req.setValue("ManiFlix/3.4.0", forHTTPHeaderField: "User-Agent")
         req.httpBody = body
         _ = try? await URLSession.shared.data(for: req)
     }

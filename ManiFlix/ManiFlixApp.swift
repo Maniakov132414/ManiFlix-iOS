@@ -1,12 +1,40 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 
-final class AppDelegate: NSObject, UIApplicationDelegate {
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
         Task { @MainActor in
             CustomFontManager.shared.registerAllOnLaunch()
         }
         return true
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        if #available(iOS 14.0, *) {
+            completionHandler([.banner, .sound])
+        } else {
+            completionHandler([.alert, .sound])
+        }
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let userInfo = response.notification.request.content.userInfo
+        if let slug = userInfo["slug"] as? String, !slug.isEmpty {
+            Task { @MainActor in
+                AppState.shared.deepLinkSlug = slug
+            }
+        }
+        completionHandler()
     }
 
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
@@ -32,13 +60,15 @@ struct ManiFlixApp: App {
                     async let noticeTask: Void = appState.refreshActiveAnnouncement()
                     async let updateTask: Void = updates.checkForUpdates(manual: false)
                     async let seasonalTask: Void = SeasonalThemeManager.shared.syncIfNeeded()
-                    _ = await (sessionTask, noticeTask, updateTask, seasonalTask)
+                    async let remindersTask: Void = UpcomingReminderManager.shared.checkRemindersIfNeeded()
+                    _ = await (sessionTask, noticeTask, updateTask, seasonalTask, remindersTask)
                 }
                 .onChange(of: scenePhase) { phase in
                     if phase == .active {
                         Task {
                             await appState.refreshActiveAnnouncement()
                             await SeasonalThemeManager.shared.syncIfNeeded()
+                            await UpcomingReminderManager.shared.checkRemindersIfNeeded()
                         }
                     }
                 }

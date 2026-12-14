@@ -130,6 +130,8 @@ struct DiscoverView: View {
     @State private var errorMsg: String?
     @State private var showAccountSheet = false
     @State private var isSeasonalExpanded = false
+    @State private var upcomingHighlights: [UpcomingItem] = []
+    @State private var selectedUpcomingItem: UpcomingItem?
 
     private var visibleHero: [MovieItem] {
         heroMovies.filter { !appState.isBlocked(slug: $0.slug) }
@@ -317,6 +319,10 @@ struct DiscoverView: View {
                                 )
                             }
 
+                            if !upcomingHighlights.isEmpty {
+                                upcomingRail
+                            }
+
                             DiscoverMovieLoopRail(
                                 title: "Phim bộ mới",
                                 items: visibleSeries,
@@ -367,27 +373,43 @@ struct DiscoverView: View {
         .navigationTitle("Trang chủ")
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    showAccountSheet = true
-                    Haptics.impact(.light)
-                } label: {
-                    Image(systemName: appState.isLoggedIn ? "person.crop.circle.fill" : "person.crop.circle")
-                        .font(.system(size: 19))
-                        .foregroundColor(appState.isLoggedIn ? prefs.currentAccentColor : ManiFlixTheme.primaryText(colorScheme))
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
+                HStack(spacing: 4) {
+                    NavigationLink(destination: UpcomingScheduleView()) {
+                        Image(systemName: "calendar.badge.clock")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                            .frame(width: 34, height: 34)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(prefs.tr("Phim sắp tới", "Upcoming"))
+
+                    Button {
+                        showAccountSheet = true
+                        Haptics.impact(.light)
+                    } label: {
+                        Image(systemName: appState.isLoggedIn ? "person.crop.circle.fill" : "person.crop.circle")
+                            .font(.system(size: 19))
+                            .foregroundColor(appState.isLoggedIn ? prefs.currentAccentColor : ManiFlixTheme.primaryText(colorScheme))
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
         .sheet(isPresented: $showAccountSheet) {
             AuthSheetView()
         }
+        .sheet(item: $selectedUpcomingItem) { item in
+            UpcomingDetailSheet(item: item)
+        }
         .refreshable {
             if selectedCategory == .all {
                 async let catalogTask: Void = loadAll(forceRefresh: true)
                 async let seasonalTask: Void = seasonal.syncIfNeeded(force: true)
-                _ = await (catalogTask, seasonalTask)
+                async let upcomingTask: Void = loadUpcomingHighlights(forceRefresh: true)
+                _ = await (catalogTask, seasonalTask, upcomingTask)
             } else {
                 await loadCategoryFeed(for: selectedCategory, reset: true)
             }
@@ -647,6 +669,74 @@ struct DiscoverView: View {
         .padding(.horizontal, 16)
     }
 
+    private var upcomingRail: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text(prefs.tr("Phim sắp tới", "Upcoming"))
+                    .font(.system(size: 19, weight: .bold))
+                    .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                    .lineLimit(1)
+
+                Spacer(minLength: 6)
+
+                NavigationLink(destination: UpcomingScheduleView()) {
+                    HStack(spacing: 4) {
+                        Text(prefs.tr("Xem tất cả", "See all"))
+                            .font(.caption.weight(.semibold))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    .foregroundColor(prefs.currentAccentColor)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(prefs.currentAccentColor.opacity(0.14))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 11) {
+                    ForEach(Array(upcomingHighlights.enumerated()), id: \.element.id) { idx, item in
+                        UpcomingPosterCard(item: item) {
+                            Haptics.impact(.light)
+                            selectedUpcomingItem = item
+                        }
+                        .frame(width: railCardWidth)
+                        .padding(.leading, idx == 0 ? 16 : 0)
+                        .padding(.trailing, idx == upcomingHighlights.count - 1 ? 16 : 0)
+                    }
+                }
+            }
+        }
+    }
+
+    private func loadUpcomingHighlights(forceRefresh: Bool = false) async {
+        guard let res = try? await ManiFlixAPI.shared.fetchUpcoming(forceRefresh: forceRefresh) else {
+            return
+        }
+        let upcoming = res.upcoming ?? []
+        let updating = res.updating ?? []
+        let available = res.available ?? []
+        let combined = upcoming + updating + available
+        UpcomingReminderManager.shared.syncMetadata(from: combined)
+        let prioritized = (upcoming + updating + Array(available.prefix(4)))
+            .sorted { lhs, rhs in
+                let lp = lhs.pinned == true
+                let rp = rhs.pinned == true
+                if lp != rp { return lp }
+                return (lhs.hypeScore ?? 0) > (rhs.hypeScore ?? 0)
+            }
+        var seen = Set<String>()
+        var unique: [UpcomingItem] = []
+        for item in prioritized where seen.insert(item.id).inserted {
+            unique.append(item)
+            if unique.count >= 14 { break }
+        }
+        upcomingHighlights = unique
+    }
+
     private var continueWatchingRail: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Xem tiếp")
@@ -783,6 +873,9 @@ struct DiscoverView: View {
         isLoading = true
         defer { isLoading = false }
         errorMsg = nil
+        Task {
+            await loadUpcomingHighlights(forceRefresh: forceRefresh)
+        }
         let source = prefs.normalizedBaseURL
         if heroMovies.isEmpty, let cached = await DiscoverCatalogCache.shared.load(source: source), !Task.isCancelled {
             applyCatalog(cached)

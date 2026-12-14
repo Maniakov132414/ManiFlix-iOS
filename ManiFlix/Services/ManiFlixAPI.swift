@@ -81,6 +81,7 @@ final class ManiFlixAPI {
     private let session: URLSession
     private let decoder = JSONDecoder()
     private let memoryCache = APIMemoryCache()
+    private let requestTimeout: TimeInterval = 20
 
     private init() {
         let urlCache = URLCache(
@@ -92,8 +93,8 @@ final class ManiFlixAPI {
         config.urlCache = urlCache
         config.requestCachePolicy = .useProtocolCachePolicy
         config.httpMaximumConnectionsPerHost = 12
-        config.timeoutIntervalForRequest = 16
-        config.timeoutIntervalForResource = 32
+        config.timeoutIntervalForRequest = 20
+        config.timeoutIntervalForResource = 40
         self.session = URLSession(configuration: config)
     }
 
@@ -133,8 +134,9 @@ final class ManiFlixAPI {
 
         var req = URLRequest(url: url)
         req.httpMethod = method
+        req.timeoutInterval = requestTimeout
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("ManiFlix/3.3.1", forHTTPHeaderField: "User-Agent")
+        req.setValue("ManiFlix/3.4.0", forHTTPHeaderField: "User-Agent")
         if forceRefresh {
             req.cachePolicy = .reloadIgnoringLocalCacheData
         }
@@ -625,5 +627,33 @@ final class ManiFlixAPI {
     func deleteAdminMovie(token: String, slug: String) async throws -> AdminMovieMutationResponse {
         let encoded = slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? slug
         return try await request(path: "/api/admin/movies/\(encoded)", method: "DELETE", token: token)
+    }
+
+    // MARK: - Upcoming Releases & Reminders
+
+    func fetchUpcoming(forceRefresh: Bool = false) async throws -> UpcomingResponse {
+        try await request(
+            path: "/api/upcoming",
+            cacheTTL: 60,
+            forceRefresh: forceRefresh
+        )
+    }
+
+    func fetchUpcomingDetail(id: String, forceRefresh: Bool = false) async throws -> UpcomingDetailResponse {
+        try await request(
+            path: "/api/upcoming/detail",
+            query: [URLQueryItem(name: "id", value: id)],
+            cacheTTL: 120,
+            forceRefresh: forceRefresh
+        )
+    }
+
+    func checkUpcomingReminders(items: [UpcomingReminderCheckItem]) async throws -> UpcomingReminderCheckResponse {
+        let payload: [[String: Any]] = items.map { $0.asDictionary() }
+        return try await request(
+            path: "/api/upcoming/check-reminders",
+            method: "POST",
+            body: ["items": payload]
+        )
     }
 }

@@ -925,6 +925,327 @@ struct AppVersionResponse: Codable {
     let updatedAt: Double?
 }
 
+struct UpcomingCounts: Codable, Hashable {
+    let upcoming: Int?
+    let updating: Int?
+    let available: Int?
+    let hidden: Int?
+}
+
+struct UpcomingItem: Codable, Identifiable, Hashable {
+    let id: String
+    let title: String
+    let originTitle: String?
+    let enTitle: String?
+    let category: String?
+    let releaseDate: String?
+    let poster: String?
+    let backdrop: String?
+    let overview: String?
+    let genres: [String]?
+    let trailerKey: String?
+    let trailerUrl: String?
+    let pinned: Bool?
+    let daysUntil: Int?
+    let hypeScore: Int?
+    let lifecycle: String?
+    let availableSlug: String?
+    let inVnTheaters: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, originTitle, enTitle, category, releaseDate
+        case poster, backdrop, overview, genres
+        case trailerKey, trailerUrl, pinned, daysUntil, hypeScore
+        case lifecycle, availableSlug, inVnTheaters
+    }
+
+    init(
+        id: String,
+        title: String,
+        originTitle: String? = nil,
+        enTitle: String? = nil,
+        category: String? = nil,
+        releaseDate: String? = nil,
+        poster: String? = nil,
+        backdrop: String? = nil,
+        overview: String? = nil,
+        genres: [String]? = nil,
+        trailerKey: String? = nil,
+        trailerUrl: String? = nil,
+        pinned: Bool? = nil,
+        daysUntil: Int? = nil,
+        hypeScore: Int? = nil,
+        lifecycle: String? = nil,
+        availableSlug: String? = nil,
+        inVnTheaters: Bool? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.originTitle = originTitle
+        self.enTitle = enTitle
+        self.category = category
+        self.releaseDate = releaseDate
+        self.poster = poster
+        self.backdrop = backdrop
+        self.overview = overview
+        self.genres = genres
+        self.trailerKey = trailerKey
+        self.trailerUrl = trailerUrl
+        self.pinned = pinned
+        self.daysUntil = daysUntil
+        self.hypeScore = hypeScore
+        self.lifecycle = lifecycle
+        self.availableSlug = availableSlug
+        self.inVnTheaters = inVnTheaters
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedOrigin = (try? c.decodeIfPresent(String.self, forKey: .originTitle))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let decodedTitle = (try? c.decodeIfPresent(String.self, forKey: .title))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let decodedId = (try? c.decodeIfPresent(FlexibleString.self, forKey: .id))?.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let safeId = (decodedId?.isEmpty == false) ? decodedId! : UUID().uuidString
+        self.id = safeId
+        if let t = decodedTitle, !t.isEmpty {
+            self.title = t
+        } else if let o = decodedOrigin, !o.isEmpty {
+            self.title = o
+        } else {
+            self.title = safeId
+        }
+        self.originTitle = (decodedOrigin?.isEmpty == false) ? decodedOrigin : nil
+        self.enTitle = try? c.decodeIfPresent(String.self, forKey: .enTitle)
+        self.category = try? c.decodeIfPresent(String.self, forKey: .category)
+        self.releaseDate = try? c.decodeIfPresent(String.self, forKey: .releaseDate)
+        self.poster = try? c.decodeIfPresent(String.self, forKey: .poster)
+        self.backdrop = try? c.decodeIfPresent(String.self, forKey: .backdrop)
+        self.overview = try? c.decodeIfPresent(String.self, forKey: .overview)
+        self.genres = (try? c.decodeIfPresent([String].self, forKey: .genres))?.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        self.trailerKey = try? c.decodeIfPresent(String.self, forKey: .trailerKey)
+        self.trailerUrl = try? c.decodeIfPresent(String.self, forKey: .trailerUrl)
+        self.pinned = try? c.decodeIfPresent(Bool.self, forKey: .pinned)
+        if let flexDays = try? c.decodeIfPresent(FlexibleInt.self, forKey: .daysUntil) {
+            self.daysUntil = flexDays.value
+        } else {
+            self.daysUntil = nil
+        }
+        if let flexHype = try? c.decodeIfPresent(FlexibleInt.self, forKey: .hypeScore) {
+            self.hypeScore = flexHype.value
+        } else {
+            self.hypeScore = nil
+        }
+        self.lifecycle = try? c.decodeIfPresent(String.self, forKey: .lifecycle)
+        self.availableSlug = try? c.decodeIfPresent(String.self, forKey: .availableSlug)
+        self.inVnTheaters = try? c.decodeIfPresent(Bool.self, forKey: .inVnTheaters)
+    }
+
+    var displayPosterURL: URL? {
+        ImageURLResolver.resolve(poster ?? backdrop)
+    }
+
+    var displayBackdropURL: URL? {
+        ImageURLResolver.resolve(backdrop ?? poster)
+    }
+
+    var normalizedLifecycle: String {
+        let raw = (lifecycle ?? "upcoming").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return raw.isEmpty ? "upcoming" : raw
+    }
+
+    var normalizedCategory: String {
+        let raw = (category ?? "movie").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return raw.isEmpty ? "movie" : raw
+    }
+
+    var cleanAvailableSlug: String? {
+        guard let raw = availableSlug?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        return raw
+    }
+
+    var isAvailable: Bool {
+        normalizedLifecycle == "available" && cleanAvailableSlug != nil
+    }
+
+    var resolvedTrailerURL: URL? {
+        if let rawUrl = trailerUrl?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !rawUrl.isEmpty,
+           (rawUrl.hasPrefix("http://") || rawUrl.hasPrefix("https://")),
+           let url = URL(string: rawUrl) {
+            return url
+        }
+        if let key = trailerKey?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !key.isEmpty,
+           let encoded = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            return URL(string: "https://www.youtube.com/watch?v=\(encoded)")
+        }
+        return nil
+    }
+
+    func localizedPrimaryTitle(_ uiLang: String) -> String {
+        TitleLocalizer.resolve(
+            uiLang: uiLang,
+            name: title,
+            originName: originTitle,
+            enName: enTitle,
+            slug: id
+        ).primary
+    }
+
+    func localizedSecondaryTitle(_ uiLang: String) -> String? {
+        let sec = TitleLocalizer.resolve(
+            uiLang: uiLang,
+            name: title,
+            originName: originTitle,
+            enName: enTitle,
+            slug: id
+        ).secondary
+        return sec.isEmpty ? nil : sec
+    }
+
+    func categoryLabel(uiLang: String) -> String {
+        let isEn = uiLang == "en"
+        switch normalizedCategory {
+        case "anime": return "Anime"
+        case "series": return isEn ? "Series" : "Phim bộ"
+        default: return isEn ? "Movie" : "Chiếu rạp"
+        }
+    }
+
+    func asSeedMovie() -> MovieItem {
+        MovieItem(
+            _id: nil,
+            name: title,
+            slug: cleanAvailableSlug ?? id,
+            origin_name: originTitle,
+            poster_url: poster,
+            thumb_url: backdrop ?? poster,
+            year: nil,
+            type: normalizedCategory == "anime" ? "hoathinh" : (normalizedCategory == "series" ? "series" : "single"),
+            quality: nil,
+            lang: nil,
+            episode_current: nil,
+            time: nil,
+            category: nil,
+            country: nil
+        )
+    }
+}
+
+private struct SafeUpcomingArray: Codable {
+    let items: [UpcomingItem]
+
+    private struct Dummy: Decodable {}
+
+    init(items: [UpcomingItem] = []) {
+        self.items = items
+    }
+
+    init(from decoder: Decoder) throws {
+        var container = try decoder.unkeyedContainer()
+        var decoded: [UpcomingItem] = []
+        while !container.isAtEnd {
+            if let item = try? container.decode(UpcomingItem.self) {
+                decoded.append(item)
+            } else {
+                _ = try? container.decode(Dummy.self)
+            }
+        }
+        self.items = decoded
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.unkeyedContainer()
+        for item in items {
+            try container.encode(item)
+        }
+    }
+}
+
+struct UpcomingResponse: Codable {
+    let ok: Bool?
+    let today: String?
+    let updatedAt: Int64?
+    let counts: UpcomingCounts?
+    let upcoming: [UpcomingItem]?
+    let updating: [UpcomingItem]?
+    let available: [UpcomingItem]?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, today, updatedAt, counts, upcoming, updating, available
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ok = try? c.decodeIfPresent(Bool.self, forKey: .ok)
+        today = try? c.decodeIfPresent(String.self, forKey: .today)
+        if let i64 = try? c.decodeIfPresent(Int64.self, forKey: .updatedAt) {
+            updatedAt = i64
+        } else if let dbl = try? c.decodeIfPresent(Double.self, forKey: .updatedAt) {
+            updatedAt = Int64(dbl)
+        } else {
+            updatedAt = nil
+        }
+        counts = try? c.decodeIfPresent(UpcomingCounts.self, forKey: .counts)
+        upcoming = (try? c.decodeIfPresent(SafeUpcomingArray.self, forKey: .upcoming))?.items
+        updating = (try? c.decodeIfPresent(SafeUpcomingArray.self, forKey: .updating))?.items
+        available = (try? c.decodeIfPresent(SafeUpcomingArray.self, forKey: .available))?.items
+    }
+}
+
+struct UpcomingDetailResponse: Codable {
+    let ok: Bool?
+    let item: UpcomingItem?
+}
+
+struct UpcomingReminderCheckItem: Codable, Hashable {
+    let id: String
+    let title: String
+    let poster: String
+    let releaseDate: String
+    let category: String
+
+    func asDictionary() -> [String: Any] {
+        [
+            "id": id,
+            "title": title,
+            "poster": poster,
+            "releaseDate": releaseDate,
+            "category": category
+        ]
+    }
+}
+
+struct UpcomingReminderStatus: Codable, Hashable {
+    let lifecycle: String?
+    let availableSlug: String?
+    let releaseDate: String?
+    let daysUntil: Int?
+    let title: String?
+    let poster: String?
+
+    enum CodingKeys: String, CodingKey {
+        case lifecycle, availableSlug, releaseDate, daysUntil, title, poster
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        lifecycle = try? c.decodeIfPresent(String.self, forKey: .lifecycle)
+        availableSlug = try? c.decodeIfPresent(String.self, forKey: .availableSlug)
+        releaseDate = try? c.decodeIfPresent(String.self, forKey: .releaseDate)
+        daysUntil = (try? c.decodeIfPresent(FlexibleInt.self, forKey: .daysUntil))?.value
+        title = try? c.decodeIfPresent(String.self, forKey: .title)
+        poster = try? c.decodeIfPresent(String.self, forKey: .poster)
+    }
+}
+
+struct UpcomingReminderCheckResponse: Codable {
+    let ok: Bool?
+    let today: String?
+    let statuses: [String: UpcomingReminderStatus]?
+}
+
 enum ImageURLResolver {
     static func resolve(_ raw: String?) -> URL? {
         guard var trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {

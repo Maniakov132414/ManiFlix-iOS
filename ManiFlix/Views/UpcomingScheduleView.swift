@@ -1,0 +1,850 @@
+import SwiftUI
+
+enum UpcomingTabBucket: String, CaseIterable, Identifiable {
+    case upcoming
+    case updating
+    case available
+    case reminded
+
+    var id: String { rawValue }
+
+    func title(_ uiLang: String) -> String {
+        let isEn = uiLang == "en"
+        switch self {
+        case .upcoming: return isEn ? "Upcoming" : "Sắp chiếu"
+        case .updating: return isEn ? "Updating" : "Chờ cập nhật"
+        case .available: return isEn ? "Just Added" : "Vừa có bản xem"
+        case .reminded: return isEn ? "Reminders" : "Đã đặt nhắc"
+        }
+    }
+}
+
+enum UpcomingTypeFilter: String, CaseIterable, Identifiable {
+    case all
+    case movie
+    case anime
+    case series
+
+    var id: String { rawValue }
+
+    func title(_ uiLang: String) -> String {
+        let isEn = uiLang == "en"
+        switch self {
+        case .all: return isEn ? "All" : "Tất cả"
+        case .movie: return isEn ? "Movies" : "Chiếu rạp"
+        case .anime: return "Anime"
+        case .series: return isEn ? "Series" : "Phim bộ"
+        }
+    }
+}
+
+enum UpcomingSortMode: String, CaseIterable, Identifiable {
+    case hype
+    case soonest
+
+    var id: String { rawValue }
+
+    func title(_ uiLang: String) -> String {
+        let isEn = uiLang == "en"
+        switch self {
+        case .hype: return isEn ? "Popular" : "Đáng chú ý"
+        case .soonest: return isEn ? "Soonest" : "Ra mắt sớm nhất"
+        }
+    }
+}
+
+enum UpcomingDateHelper {
+    private static let inputFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy-MM-dd"
+        return df
+    }()
+
+    private static let viFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "vi_VN")
+        df.dateFormat = "dd/MM/yyyy"
+        return df
+    }()
+
+    private static let enFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US")
+        df.dateFormat = "MMM d, yyyy"
+        return df
+    }()
+
+    static func formattedReleaseDate(_ raw: String?, uiLang: String) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        guard let date = inputFormatter.date(from: trimmed) else {
+            return trimmed
+        }
+        return (uiLang == "en" ? enFormatter : viFormatter).string(from: date)
+    }
+
+    static func badge(for item: UpcomingItem, uiLang: String, accentColor: Color) -> (text: String, tint: Color) {
+        let isEn = uiLang == "en"
+        if item.isAvailable {
+            return (isEn ? "Available" : "Có bản xem", Color(hex: "#10B981"))
+        }
+        if let days = item.daysUntil {
+            if days == 0 {
+                return (isEn ? "Today" : "Hôm nay", Color(hex: "#F59E0B"))
+            }
+            if days == 1 {
+                return (isEn ? "Tomorrow" : "Ngày mai", Color(hex: "#F59E0B"))
+            }
+            if days > 1 {
+                return (isEn ? "In \(days)d" : "Còn \(days) ngày", accentColor)
+            }
+        }
+        if item.normalizedLifecycle == "updating" {
+            return (isEn ? "Updating" : "Chờ cập nhật", Color(hex: "#3B82F6"))
+        }
+        if let days = item.daysUntil, days < 0 {
+            return (isEn ? "In theaters" : "Đã ra rạp", Color.gray)
+        }
+        return (isEn ? "Upcoming" : "Sắp chiếu", accentColor)
+    }
+}
+
+struct UpcomingPosterCard: View {
+    let item: UpcomingItem
+    let onSelect: () -> Void
+
+    @ObservedObject private var prefs = AppPreferences.shared
+    @ObservedObject private var reminderManager = UpcomingReminderManager.shared
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let isReminded = reminderManager.isReminded(id: item.id)
+        let badge = UpcomingDateHelper.badge(
+            for: item,
+            uiLang: prefs.uiLanguage,
+            accentColor: prefs.currentAccentColor
+        )
+
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack {
+                Button(action: onSelect) {
+                    ZStack(alignment: .bottomLeading) {
+                        CachedPosterImage(
+                            url: item.displayPosterURL,
+                            fallbackURL: item.displayBackdropURL,
+                            maxPixelSize: 360
+                        )
+                        .frame(maxWidth: .infinity)
+                        .aspectRatio(2.0 / 3.0, contentMode: .fill)
+                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: [Color.white.opacity(0.32), ManiFlixTheme.cardStroke(colorScheme), Color.white.opacity(0.08)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    lineWidth: 0.85
+                                )
+                        )
+
+                        LinearGradient(
+                            colors: [.clear, Color.black.opacity(0.55)],
+                            startPoint: .center,
+                            endPoint: .bottom
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+
+                        Text(item.categoryLabel(uiLang: prefs.uiLanguage))
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2.5)
+                            .background(Color.black.opacity(0.68))
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .padding(7)
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                }
+                .buttonStyle(.plain)
+
+                VStack {
+                    HStack(alignment: .top, spacing: 4) {
+                        Text(badge.text)
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(badge.tint.opacity(0.92))
+                            .clipShape(Capsule())
+
+                        Spacer(minLength: 2)
+
+                        Button {
+                            reminderManager.toggleReminder(for: item)
+                        } label: {
+                            Image(systemName: isReminded ? "bell.fill" : "bell")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(isReminded ? ManiFlixTheme.accentInkColor : .white)
+                                .frame(width: 28, height: 28)
+                                .background(
+                                    Circle()
+                                        .fill(isReminded ? prefs.currentAccentColor : Color.black.opacity(0.58))
+                                )
+                                .overlay(
+                                    Circle()
+                                        .strokeBorder(Color.white.opacity(isReminded ? 0.35 : 0.25), lineWidth: 0.65)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isReminded ? prefs.tr("Huỷ nhắc lịch", "Remove reminder") : prefs.tr("Nhắc tôi", "Remind me"))
+                    }
+                    .padding(7)
+
+                    Spacer()
+                }
+            }
+
+            Button(action: onSelect) {
+                VStack(alignment: .leading, spacing: 2.5) {
+                    Text(item.localizedPrimaryTitle(prefs.uiLanguage))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                        .lineLimit(1)
+
+                    if let dateStr = UpcomingDateHelper.formattedReleaseDate(item.releaseDate, uiLang: prefs.uiLanguage) {
+                        Text(dateStr)
+                            .font(.system(size: 11))
+                            .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                            .lineLimit(1)
+                    } else if let sec = item.localizedSecondaryTitle(prefs.uiLanguage) {
+                        Text(sec)
+                            .font(.system(size: 11))
+                            .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+struct UpcomingScheduleView: View {
+    @ObservedObject private var prefs = AppPreferences.shared
+    @ObservedObject private var reminderManager = UpcomingReminderManager.shared
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var containerWidth: CGFloat = UIScreen.main.bounds.width
+    @State private var selectedTab: UpcomingTabBucket = .upcoming
+    @State private var selectedType: UpcomingTypeFilter = .all
+    @State private var sortMode: UpcomingSortMode = .hype
+
+    @State private var upcomingItems: [UpcomingItem] = []
+    @State private var updatingItems: [UpcomingItem] = []
+    @State private var availableItems: [UpcomingItem] = []
+
+    @State private var isLoading = true
+    @State private var errorMsg: String?
+    @State private var selectedItem: UpcomingItem?
+
+    private var baseItemsForTab: [UpcomingItem] {
+        switch selectedTab {
+        case .upcoming: return upcomingItems
+        case .updating: return updatingItems
+        case .available: return availableItems
+        case .reminded: return reminderManager.reminders.map(\.asUpcomingItem)
+        }
+    }
+
+    private var filteredSortedItems: [UpcomingItem] {
+        let filtered: [UpcomingItem]
+        if selectedType == .all {
+            filtered = baseItemsForTab
+        } else {
+            filtered = baseItemsForTab.filter { $0.normalizedCategory == selectedType.rawValue }
+        }
+
+        return filtered.sorted { lhs, rhs in
+            if sortMode == .soonest {
+                let lDays = lhs.daysUntil ?? Int.max
+                let rDays = rhs.daysUntil ?? Int.max
+                if lDays != rDays { return lDays < rDays }
+                let lDate = lhs.releaseDate ?? "9999-12-31"
+                let rDate = rhs.releaseDate ?? "9999-12-31"
+                if lDate != rDate { return lDate < rDate }
+                return (lhs.hypeScore ?? 0) > (rhs.hypeScore ?? 0)
+            } else {
+                let lPinned = lhs.pinned == true
+                let rPinned = rhs.pinned == true
+                if lPinned != rPinned { return lPinned }
+                let lHype = lhs.hypeScore ?? 0
+                let rHype = rhs.hypeScore ?? 0
+                if lHype != rHype { return lHype > rHype }
+                return (lhs.daysUntil ?? Int.max) < (rhs.daysUntil ?? Int.max)
+            }
+        }
+    }
+
+    private func countForTab(_ tab: UpcomingTabBucket) -> Int {
+        switch tab {
+        case .upcoming: return upcomingItems.count
+        case .updating: return updatingItems.count
+        case .available: return availableItems.count
+        case .reminded: return reminderManager.reminders.count
+        }
+    }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            ManiFlixTheme.background(scheme: colorScheme)
+                .ignoresSafeArea()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(prefs.tr(
+                        "Những bộ phim sắp ra rạp và chuẩn bị lên sóng.",
+                        "What's hitting theaters and coming soon."
+                    ))
+                    .font(.subheadline)
+                    .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                    .padding(.horizontal, 16)
+                    .padding(.top, 2)
+
+                    tabPillsBar
+                    typeAndSortBar
+
+                    if isLoading && upcomingItems.isEmpty && updatingItems.isEmpty && availableItems.isEmpty && selectedTab != .reminded {
+                        VStack(spacing: 10) {
+                            ProgressView()
+                                .tint(prefs.currentAccentColor)
+                            Text(prefs.tr("Đang tải lịch chiếu...", "Loading schedule..."))
+                                .font(.caption)
+                                .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 70)
+                    } else if let err = errorMsg, baseItemsForTab.isEmpty && selectedTab != .reminded {
+                        VStack(spacing: 12) {
+                            Image(systemName: "wifi.slash")
+                                .font(.title2)
+                                .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                            Text(err)
+                                .font(.subheadline)
+                                .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                                .multilineTextAlignment(.center)
+                            Button(prefs.tr("Thử lại", "Retry")) {
+                                Task { await loadUpcoming(forceRefresh: true) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(prefs.currentAccentColor)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 60)
+                    } else if filteredSortedItems.isEmpty {
+                        VStack(spacing: 10) {
+                            Image(systemName: selectedTab == .reminded ? "bell.slash" : "calendar.badge.clock")
+                                .font(.title2)
+                                .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                            Text(
+                                selectedTab == .reminded
+                                ? prefs.tr(
+                                    "Chưa có phim nào được đặt nhắc. Chạm vào biểu tượng chuông trên phim bạn quan tâm để nhận thông báo khi phim có bản xem.",
+                                    "No reminders yet. Tap the bell on any upcoming title to get notified when it's ready to watch."
+                                )
+                                : prefs.tr(
+                                    "Chưa có phim nào phù hợp với bộ lọc hiện tại.",
+                                    "No titles match the current filter."
+                                )
+                            )
+                            .font(.subheadline)
+                            .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                            .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 28)
+                        .padding(.vertical, 64)
+                    } else {
+                        let cols = Array(
+                            repeating: GridItem(.flexible(), spacing: 11),
+                            count: ManiFlixTheme.adaptiveGridColumnCount(width: containerWidth)
+                        )
+                        LazyVGrid(columns: cols, spacing: 16) {
+                            ForEach(filteredSortedItems) { item in
+                                UpcomingPosterCard(item: item) {
+                                    Haptics.impact(.light)
+                                    selectedItem = item
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                }
+                .padding(.top, 6)
+                .padding(.bottom, 96)
+            }
+        }
+        .readContainerWidth($containerWidth)
+        .adaptiveSoftScrollEdge()
+        .navigationTitle(prefs.tr("Phim sắp tới", "Upcoming"))
+        .navigationBarTitleDisplayMode(.large)
+        .refreshable {
+            await loadUpcoming(forceRefresh: true)
+            await reminderManager.checkRemindersIfNeeded(force: true)
+        }
+        .task {
+            await loadUpcoming(forceRefresh: false)
+        }
+        .sheet(item: $selectedItem) { item in
+            UpcomingDetailSheet(item: item)
+        }
+    }
+
+    private var tabPillsBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(UpcomingTabBucket.allCases) { tab in
+                    let isSelected = selectedTab == tab
+                    let count = countForTab(tab)
+                    Button {
+                        guard selectedTab != tab else { return }
+                        selectedTab = tab
+                        Haptics.impact(.light)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(tab.title(prefs.uiLanguage))
+                                .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                            if count > 0 {
+                                Text("\(count)")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .monospacedDigit()
+                                    .padding(.horizontal, 5.5)
+                                    .padding(.vertical, 1.5)
+                                    .background(
+                                        Capsule()
+                                            .fill(isSelected ? Color.white.opacity(0.24) : ManiFlixTheme.cardFill(colorScheme))
+                                    )
+                            }
+                        }
+                        .foregroundColor(isSelected ? ManiFlixTheme.accentInkColor : ManiFlixTheme.primaryText(colorScheme))
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 7.5)
+                    }
+                    .buttonStyle(.plain)
+                    .adaptiveGlassCapsule(
+                        interactive: true,
+                        tint: isSelected ? prefs.currentAccentColor : nil
+                    )
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    private var typeAndSortBar: some View {
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(UpcomingTypeFilter.allCases) { type in
+                        let selected = selectedType == type
+                        Button {
+                            selectedType = type
+                            Haptics.impact(.light)
+                        } label: {
+                            Text(type.title(prefs.uiLanguage))
+                                .font(.caption.weight(selected ? .semibold : .medium))
+                                .foregroundColor(selected ? ManiFlixTheme.accentInkColor : ManiFlixTheme.primaryText(colorScheme))
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(
+                                    Capsule()
+                                        .fill(selected ? prefs.currentAccentColor.opacity(0.92) : ManiFlixTheme.cardFill(colorScheme))
+                                )
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(selected ? prefs.currentAccentColor : ManiFlixTheme.cardStroke(colorScheme), lineWidth: 0.6)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.leading, 16)
+            }
+
+            Menu {
+                ForEach(UpcomingSortMode.allCases) { mode in
+                    Button {
+                        sortMode = mode
+                        Haptics.impact(.light)
+                    } label: {
+                        HStack {
+                            Text(mode.title(prefs.uiLanguage))
+                            if sortMode == mode {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .font(.system(size: 10.5, weight: .semibold))
+                    Text(sortMode.title(prefs.uiLanguage))
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                }
+                .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .adaptiveGlassCapsule(interactive: true)
+            }
+            .padding(.trailing, 16)
+        }
+    }
+
+    private func loadUpcoming(forceRefresh: Bool) async {
+        isLoading = true
+        errorMsg = nil
+        defer { isLoading = false }
+
+        do {
+            let res = try await ManiFlixAPI.shared.fetchUpcoming(forceRefresh: forceRefresh)
+            let upcoming = res.upcoming ?? []
+            let updating = res.updating ?? []
+            let available = res.available ?? []
+
+            upcomingItems = upcoming
+            updatingItems = updating
+            availableItems = available
+
+            reminderManager.syncMetadata(from: upcoming + updating + available)
+        } catch {
+            errorMsg = error.localizedDescription
+        }
+    }
+}
+
+struct UpcomingDetailSheet: View {
+    let item: UpcomingItem
+
+    @ObservedObject private var prefs = AppPreferences.shared
+    @ObservedObject private var reminderManager = UpcomingReminderManager.shared
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var detailItem: UpcomingItem?
+    @State private var isLoadingDetail = false
+
+    private var activeItem: UpcomingItem {
+        detailItem ?? item
+    }
+
+    var body: some View {
+        navContainer {
+            ZStack(alignment: .top) {
+                ManiFlixTheme.background(scheme: colorScheme)
+                    .ignoresSafeArea()
+
+                AmbientArtworkBackground(
+                    url: activeItem.displayBackdropURL ?? activeItem.displayPosterURL,
+                    height: 360
+                )
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        headerSection
+                        actionButtonsSection
+                        genresSection
+                        synopsisSection
+                    }
+                    .padding(.bottom, 40)
+                }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(ManiFlixTheme.cardFill(colorScheme)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(prefs.tr("Đóng", "Close"))
+                }
+            }
+            .task(id: item.id) {
+                await refreshDetail()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func navContainer<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if #available(iOS 16.0, *) {
+            NavigationStack {
+                content()
+            }
+        } else {
+            NavigationView {
+                content()
+            }
+            .navigationViewStyle(.stack)
+        }
+    }
+
+    private var headerSection: some View {
+        let badge = UpcomingDateHelper.badge(
+            for: activeItem,
+            uiLang: prefs.uiLanguage,
+            accentColor: prefs.currentAccentColor
+        )
+        let formattedDate = UpcomingDateHelper.formattedReleaseDate(activeItem.releaseDate, uiLang: prefs.uiLanguage)
+
+        return VStack(spacing: 14) {
+            if let backdropURL = activeItem.displayBackdropURL {
+                ZStack(alignment: .bottomLeading) {
+                    CachedPosterImage(
+                        url: backdropURL,
+                        fallbackURL: activeItem.displayPosterURL,
+                        maxPixelSize: 800
+                    )
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 190)
+                    .clipped()
+                    .overlay(
+                        LinearGradient(
+                            colors: [.clear, ManiFlixTheme.background(scheme: colorScheme).opacity(0.92)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+
+                    HStack(alignment: .bottom, spacing: 14) {
+                        CachedPosterImage(
+                            url: activeItem.displayPosterURL,
+                            fallbackURL: activeItem.displayBackdropURL,
+                            maxPixelSize: 420
+                        )
+                        .frame(width: 108, height: 156)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(ManiFlixTheme.cardStroke(colorScheme), lineWidth: 0.7)
+                        )
+                        .shadow(color: Color.black.opacity(0.35), radius: 10, x: 0, y: 4)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Text(badge.text)
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3.5)
+                                    .background(badge.tint)
+                                    .clipShape(Capsule())
+
+                                Text(activeItem.categoryLabel(uiLang: prefs.uiLanguage))
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3.5)
+                                    .adaptiveGlassCapsule(interactive: false)
+                            }
+
+                            Text(activeItem.localizedPrimaryTitle(prefs.uiLanguage))
+                                .font(.title3.weight(.bold))
+                                .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                                .lineLimit(3)
+
+                            if let sec = activeItem.localizedSecondaryTitle(prefs.uiLanguage) {
+                                Text(sec)
+                                    .font(.caption)
+                                    .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                                    .lineLimit(2)
+                            }
+
+                            if let dateStr = formattedDate {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "calendar")
+                                        .font(.caption2)
+                                    Text(prefs.tr("Khởi chiếu: \(dateStr)", "Release: \(dateStr)"))
+                                        .font(.caption.weight(.medium))
+                                }
+                                .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 4)
+                }
+            } else {
+                VStack(spacing: 12) {
+                    CachedPosterImage(
+                        url: activeItem.displayPosterURL,
+                        maxPixelSize: 420
+                    )
+                    .frame(width: 146, height: 212)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                    Text(activeItem.localizedPrimaryTitle(prefs.uiLanguage))
+                        .font(.title3.weight(.bold))
+                        .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 12)
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    private var actionButtonsSection: some View {
+        let isReminded = reminderManager.isReminded(id: activeItem.id)
+
+        return VStack(spacing: 10) {
+            if activeItem.isAvailable, let availableSlug = activeItem.cleanAvailableSlug {
+                NavigationLink(
+                    destination: MovieDetailView(
+                        slug: availableSlug,
+                        seedMovie: activeItem.asSeedMovie(),
+                        seedOverview: activeItem.overview
+                    )
+                ) {
+                    HStack(spacing: 7) {
+                        Image(systemName: "play.fill")
+                            .font(.subheadline)
+                        Text(prefs.tr("Xem phim ngay", "Watch Now"))
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .foregroundColor(ManiFlixTheme.accentInkColor)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(prefs.currentAccentColor)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    reminderManager.toggleReminder(for: activeItem)
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: isReminded ? "bell.fill" : "bell")
+                            .font(.subheadline.weight(.semibold))
+                        Text(isReminded ? prefs.tr("Đã đặt nhắc", "Reminded") : prefs.tr("Nhắc tôi", "Remind me"))
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .foregroundColor(isReminded ? ManiFlixTheme.accentInkColor : ManiFlixTheme.primaryText(colorScheme))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(isReminded ? prefs.currentAccentColor : ManiFlixTheme.cardFill(colorScheme))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(isReminded ? prefs.currentAccentColor : ManiFlixTheme.cardStroke(colorScheme), lineWidth: 0.7)
+                    )
+                }
+                .buttonStyle(.plain)
+
+                if let trailerURL = activeItem.resolvedTrailerURL {
+                    Button {
+                        Haptics.impact(.light)
+                        UIApplication.shared.open(trailerURL)
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "play.rectangle.fill")
+                                .font(.subheadline.weight(.semibold))
+                            Text(prefs.tr("Xem Trailer", "Watch Trailer"))
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .adaptiveGlassCard(cornerRadius: 12, interactive: true)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    @ViewBuilder
+    private var genresSection: some View {
+        let genres = activeItem.genres ?? []
+        if !genres.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(genres, id: \.self) { genre in
+                        Text(genre)
+                            .font(.caption2.weight(.medium))
+                            .foregroundColor(ManiFlixTheme.primaryText(colorScheme).opacity(0.9))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .adaptiveGlassCapsule(interactive: false)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var synopsisSection: some View {
+        let text = (activeItem.overview ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(prefs.tr("Nội dung", "Synopsis"))
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+
+                if isLoadingDetail {
+                    ProgressView()
+                        .scaleEffect(0.75)
+                        .tint(prefs.currentAccentColor)
+                }
+            }
+
+            if !text.isEmpty {
+                Text(text)
+                    .font(.subheadline)
+                    .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                    .lineSpacing(3.5)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if !isLoadingDetail {
+                Text(prefs.tr("Chưa có mô tả chi tiết cho phim này.", "No synopsis available yet."))
+                    .font(.subheadline)
+                    .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private func refreshDetail() async {
+        isLoadingDetail = true
+        defer { isLoadingDetail = false }
+
+        if let res = try? await ManiFlixAPI.shared.fetchUpcomingDetail(id: item.id),
+           let fresh = res.item {
+            detailItem = fresh
+            reminderManager.syncMetadata(from: [fresh])
+        }
+    }
+}

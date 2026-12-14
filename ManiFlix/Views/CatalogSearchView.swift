@@ -44,6 +44,41 @@ struct CatalogSearchView: View {
                     }
                     .padding(.vertical, 50)
                 } else if results.isEmpty {
+                    if !hasSearched && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        NavigationLink(destination: UpcomingScheduleView()) {
+                            HStack(spacing: 12) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(prefs.currentAccentColor.opacity(0.18))
+                                    Image(systemName: "calendar.badge.clock")
+                                        .font(.system(size: 17, weight: .semibold))
+                                        .foregroundColor(prefs.currentAccentColor)
+                                }
+                                .frame(width: 40, height: 40)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(prefs.tr("Phim sắp tới", "Upcoming"))
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                                    Text(prefs.tr("Những bộ phim sắp ra rạp và chuẩn bị lên sóng.", "What's hitting theaters and coming soon."))
+                                        .font(.caption)
+                                        .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                                        .lineLimit(1)
+                                }
+
+                                Spacer(minLength: 4)
+
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                            }
+                            .padding(12)
+                            .adaptiveGlassCard(cornerRadius: 14, interactive: true)
+                            .padding(.horizontal, 16)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
                     VStack(spacing: 10) {
                         Image(systemName: "magnifyingglass")
                             .font(.title2)
