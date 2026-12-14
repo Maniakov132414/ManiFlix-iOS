@@ -129,6 +129,7 @@ struct DiscoverView: View {
     @State private var isLoading = true
     @State private var errorMsg: String?
     @State private var showAccountSheet = false
+    @State private var isSeasonalExpanded = false
 
     private var visibleHero: [MovieItem] {
         heroMovies.filter { !appState.isBlocked(slug: $0.slug) }
@@ -150,6 +151,9 @@ struct DiscoverView: View {
     }
     private var shouldShowSeasonal: Bool {
         prefs.seasonalThemeEnabled && seasonal.hasActiveSeason
+    }
+    private var isChristmasThemeActive: Bool {
+        prefs.seasonalThemeEnabled && seasonal.activeSeason.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "christmas"
     }
 
     private var currentAmbientURL: URL? {
@@ -209,7 +213,7 @@ struct DiscoverView: View {
                                     ZStack {
                                         TabView(selection: $heroSelection) {
                                             ForEach(Array(featured.enumerated()), id: \.element.id) { idx, movie in
-                                                heroCard(for: movie)
+                                                heroCard(for: movie, slotIndex: idx)
                                                     .tag(idx)
                                             }
                                         }
@@ -302,15 +306,38 @@ struct DiscoverView: View {
                             }
 
                             if shouldShowSeasonal && !visibleSeasonalMovies.isEmpty {
-                                horizontalRail(
+                                DiscoverMovieLoopRail(
                                     title: seasonal.localizedSeasonTitle(uiLanguage: prefs.uiLanguage),
-                                    items: visibleSeasonalMovies
+                                    items: visibleSeasonalMovies,
+                                    railCardWidth: railCardWidth,
+                                    containerWidth: containerWidth,
+                                    supportsGridExpand: true,
+                                    isExpanded: $isSeasonalExpanded,
+                                    accentColor: seasonal.seasonTintColor
                                 )
                             }
 
-                            horizontalRail(title: "Phim bộ mới", items: visibleSeries)
-                            horizontalRail(title: "Phim lẻ tuyển chọn", items: visibleSingle)
-                            horizontalRail(title: "Hoạt hình & Anime", items: visibleAnime)
+                            DiscoverMovieLoopRail(
+                                title: "Phim bộ mới",
+                                items: visibleSeries,
+                                railCardWidth: railCardWidth,
+                                containerWidth: containerWidth,
+                                accentColor: prefs.currentAccentColor
+                            )
+                            DiscoverMovieLoopRail(
+                                title: "Phim lẻ tuyển chọn",
+                                items: visibleSingle,
+                                railCardWidth: railCardWidth,
+                                containerWidth: containerWidth,
+                                accentColor: prefs.currentAccentColor
+                            )
+                            DiscoverMovieLoopRail(
+                                title: "Hoạt hình & Anime",
+                                items: visibleAnime,
+                                railCardWidth: railCardWidth,
+                                containerWidth: containerWidth,
+                                accentColor: prefs.currentAccentColor
+                            )
 
                             gridSection(title: "Mới cập nhật", items: visibleHero)
                         } else {
@@ -327,6 +354,12 @@ struct DiscoverView: View {
                 }
                 .padding(.top, 8)
                 .padding(.bottom, 92)
+            }
+
+            if shouldShowSeasonal {
+                SeasonalFallingParticlesOverlay(season: seasonal.activeSeason)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
             }
         }
         .readContainerWidth($containerWidth)
@@ -400,7 +433,7 @@ struct DiscoverView: View {
         }
     }
 
-    private func heroCard(for movie: MovieItem) -> some View {
+    private func heroCard(for movie: MovieItem, slotIndex: Int) -> some View {
         let isSaved = appState.isFavorite(slug: movie.slug)
         let yearText = (movie.year?.value ?? 0) > 0 ? String(movie.year!.value) : "2026"
 
@@ -526,6 +559,16 @@ struct DiscoverView: View {
         }
         .frame(height: heroCardHeight)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(alignment: .top) {
+            if isChristmasThemeActive {
+                SeasonalSnowCapOverlay(
+                    seedKey: "hero-\(slotIndex)-\(movie.slug)",
+                    cornerRadius: 16,
+                    capHeight: 13,
+                    icicleMaxLength: 22
+                )
+            }
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(ManiFlixTheme.cardStroke(colorScheme), lineWidth: 0.6)
@@ -589,7 +632,18 @@ struct DiscoverView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
+        .padding(.top, isChristmasThemeActive ? 4 : 0)
         .adaptiveGlassCard(cornerRadius: 15, interactive: false, tint: tint)
+        .overlay(alignment: .top) {
+            if isChristmasThemeActive {
+                SeasonalSnowCapOverlay(
+                    seedKey: "seasonal-greeting-banner",
+                    cornerRadius: 15,
+                    capHeight: 8.5,
+                    icicleMaxLength: 12
+                )
+            }
+        }
         .padding(.horizontal, 16)
     }
 
@@ -664,31 +718,6 @@ struct DiscoverView: View {
                     }
                 }
                 .padding(.horizontal, 16)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func horizontalRail(title: String, items: [MovieItem]) -> some View {
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(title)
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
-                    .padding(.horizontal, 16)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 11) {
-                        ForEach(items) { movie in
-                            NavigationLink(destination: MovieDetailView(slug: movie.slug, seedMovie: movie)) {
-                                MoviePosterCard(movie: movie)
-                                    .frame(width: railCardWidth)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
             }
         }
     }
@@ -860,6 +889,222 @@ struct DiscoverView: View {
             }
         } else {
             await loadCategoryFeed(for: selectedCategory, reset: false)
+        }
+    }
+}
+
+private struct RailScrollOffsetPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
+private struct DiscoverMovieLoopRail: View {
+    let title: String
+    let items: [MovieItem]
+    let railCardWidth: CGFloat
+    let containerWidth: CGFloat
+    var supportsGridExpand: Bool = false
+    @Binding var isExpanded: Bool
+    let accentColor: Color
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var scrolledX: CGFloat = 0
+    @State private var coordinateSpaceName = UUID().uuidString
+
+    init(
+        title: String,
+        items: [MovieItem],
+        railCardWidth: CGFloat,
+        containerWidth: CGFloat,
+        supportsGridExpand: Bool = false,
+        isExpanded: Binding<Bool> = .constant(false),
+        accentColor: Color
+    ) {
+        self.title = title
+        self.items = items
+        self.railCardWidth = railCardWidth
+        self.containerWidth = containerWidth
+        self.supportsGridExpand = supportsGridExpand
+        self._isExpanded = isExpanded
+        self.accentColor = accentColor
+    }
+
+    private var cardStride: CGFloat {
+        railCardWidth + 11
+    }
+
+    private var totalContentWidth: CGFloat {
+        guard !items.isEmpty else { return 0 }
+        return CGFloat(items.count) * railCardWidth + CGFloat(max(0, items.count - 1)) * 11 + 32
+    }
+
+    private var maxScrollX: CGFloat {
+        max(0, totalContentWidth - containerWidth)
+    }
+
+    private var isScrollable: Bool {
+        maxScrollX > 8
+    }
+
+    private var stepCount: Int {
+        let visibleCards = max(1, Int(floor((containerWidth - 32 + 11) / cardStride)))
+        return max(1, visibleCards)
+    }
+
+    var body: some View {
+        if !items.isEmpty {
+            ScrollViewReader { proxy in
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Text(title)
+                            .font(.system(size: 19, weight: .bold))
+                            .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                            .lineLimit(1)
+
+                        Spacer(minLength: 6)
+
+                        if supportsGridExpand && items.count > 1 {
+                            Button {
+                                Haptics.impact(.light)
+                                withAnimation(.easeInOut(duration: 0.24)) {
+                                    isExpanded.toggle()
+                                    if !isExpanded {
+                                        scrolledX = 0
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(isExpanded ? "Thu gọn 1 hàng" : "Xem tất cả")
+                                        .font(.caption.weight(.semibold))
+                                    Image(systemName: isExpanded ? "rectangle.compress.vertical" : "square.grid.2x2")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                }
+                                .foregroundColor(accentColor)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(accentColor.opacity(0.14))
+                                .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        if !(supportsGridExpand && isExpanded) && isScrollable {
+                            HStack(spacing: 6) {
+                                railArrowButton(systemName: "chevron.left", label: "Phim trước") {
+                                    stepBackward(proxy: proxy)
+                                }
+                                railArrowButton(systemName: "chevron.right", label: "Phim tiếp theo") {
+                                    stepForward(proxy: proxy)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+
+                    if supportsGridExpand && isExpanded {
+                        let cols = Array(
+                            repeating: GridItem(.flexible(), spacing: 11),
+                            count: ManiFlixTheme.adaptiveGridColumnCount(width: containerWidth)
+                        )
+                        LazyVGrid(columns: cols, spacing: 16) {
+                            ForEach(items) { movie in
+                                NavigationLink(destination: MovieDetailView(slug: movie.slug, seedMovie: movie)) {
+                                    MoviePosterCard(movie: movie)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    } else {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(alignment: .top, spacing: 11) {
+                                ForEach(Array(items.enumerated()), id: \.element.id) { idx, movie in
+                                    NavigationLink(destination: MovieDetailView(slug: movie.slug, seedMovie: movie)) {
+                                        MoviePosterCard(movie: movie)
+                                            .frame(width: railCardWidth)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .padding(.leading, idx == 0 ? 16 : 0)
+                                    .padding(.trailing, idx == items.count - 1 ? 16 : 0)
+                                    .id(movie.id)
+                                }
+                            }
+                            .background(
+                                GeometryReader { geo in
+                                    Color.clear.preference(
+                                        key: RailScrollOffsetPreferenceKey.self,
+                                        value: geo.frame(in: .named(coordinateSpaceName)).minX
+                                    )
+                                }
+                            )
+                        }
+                        .coordinateSpace(name: coordinateSpaceName)
+                        .onPreferenceChange(RailScrollOffsetPreferenceKey.self) { minX in
+                            scrolledX = max(0, -minX)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func railArrowButton(systemName: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                .frame(width: 28, height: 28)
+                .background(
+                    Circle()
+                        .fill(ManiFlixTheme.cardFill(colorScheme))
+                        .background(Circle().fill(.ultraThinMaterial))
+                )
+                .overlay(
+                    Circle()
+                        .strokeBorder(ManiFlixTheme.cardStroke(colorScheme), lineWidth: 0.7)
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private func stepForward(proxy: ScrollViewProxy) {
+        guard !items.isEmpty else { return }
+        Haptics.impact(.light)
+        let atEnd = scrolledX >= maxScrollX - 10
+        if atEnd {
+            withAnimation(.easeInOut(duration: 0.36)) {
+                proxy.scrollTo(items[0].id, anchor: .leading)
+            }
+        } else {
+            let currentIdx = max(0, min(items.count - 1, Int(floor((scrolledX + 8) / cardStride))))
+            let targetIdx = min(items.count - 1, currentIdx + stepCount)
+            withAnimation(.easeInOut(duration: 0.32)) {
+                if targetIdx == items.count - 1 {
+                    proxy.scrollTo(items[targetIdx].id, anchor: .trailing)
+                } else {
+                    proxy.scrollTo(items[targetIdx].id, anchor: .leading)
+                }
+            }
+        }
+    }
+
+    private func stepBackward(proxy: ScrollViewProxy) {
+        guard !items.isEmpty else { return }
+        Haptics.impact(.light)
+        let atStart = scrolledX <= 10
+        if atStart {
+            withAnimation(.easeInOut(duration: 0.36)) {
+                proxy.scrollTo(items[items.count - 1].id, anchor: .trailing)
+            }
+        } else {
+            let currentIdx = max(0, min(items.count - 1, Int(ceil((scrolledX - 8) / cardStride))))
+            let targetIdx = max(0, currentIdx - stepCount)
+            withAnimation(.easeInOut(duration: 0.32)) {
+                proxy.scrollTo(items[targetIdx].id, anchor: .leading)
+            }
         }
     }
 }

@@ -139,7 +139,7 @@ final class CustomFontManager: ObservableObject {
 
         var req = URLRequest(url: proxyURL)
         req.timeoutInterval = 20
-        req.setValue("ManiFlix/3.3.0", forHTTPHeaderField: "User-Agent")
+        req.setValue("ManiFlix/3.3.1", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await URLSession.shared.data(for: req)
         guard let http = response as? HTTPURLResponse else {
