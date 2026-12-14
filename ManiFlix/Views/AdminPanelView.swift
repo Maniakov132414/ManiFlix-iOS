@@ -1,6 +1,8 @@
 import SwiftUI
 
 private enum AdminPanelSection: String, CaseIterable, Identifiable {
+    case seasonal = "Lễ hội & Icon"
+    case movies = "Kho phim"
     case announcements = "Thông báo"
     case users = "Người dùng"
     case comments = "Bình luận"
@@ -11,6 +13,8 @@ private enum AdminPanelSection: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
+        case .seasonal: return "sparkles"
+        case .movies: return "film"
         case .announcements: return "megaphone"
         case .users: return "person.2"
         case .comments: return "bubble.left.and.bubble.right"
@@ -19,6 +23,28 @@ private enum AdminPanelSection: String, CaseIterable, Identifiable {
         }
     }
 }
+
+private struct AdminOptionItem: Identifiable {
+    let id: String
+    let label: String
+}
+
+private let adminSeasonalOptions: [AdminOptionItem] = [
+    AdminOptionItem(id: "newyear", label: "Tết Tây"),
+    AdminOptionItem(id: "tet", label: "Tết Ta"),
+    AdminOptionItem(id: "valentine", label: "Valentine"),
+    AdminOptionItem(id: "hungkings", label: "Giỗ Tổ"),
+    AdminOptionItem(id: "reunification", label: "30/04–01/05"),
+    AdminOptionItem(id: "nationalday", label: "Quốc Khánh"),
+    AdminOptionItem(id: "midautumn", label: "Trung Thu"),
+    AdminOptionItem(id: "halloween", label: "Halloween"),
+    AdminOptionItem(id: "christmas", label: "Giáng Sinh")
+]
+
+private let adminIconPackOptions: [AdminOptionItem] = [
+    AdminOptionItem(id: "auto", label: "Tự động theo mùa"),
+    AdminOptionItem(id: "default", label: "Mặc định 3D")
+] + adminSeasonalOptions
 
 struct AdminPanelView: View {
     @ObservedObject private var appState = AppState.shared
@@ -65,6 +91,32 @@ struct AdminPanelView: View {
     // 5. Hệ thống
     @State private var systemInfo: AdminSystemResponse?
 
+    // 6. Lễ hội & Icon
+    @State private var seasonalConfig: AdminSeasonalConfigResponse?
+    @State private var seasonalMode = "auto"
+    @State private var seasonalManualSeason = "christmas"
+    @State private var seasonalXmasPalette = "auto"
+    @State private var seasonalIconPack = "auto"
+    @State private var seasonalCustomIconUrl = ""
+
+    // 7. Kho phim (CRUD)
+    @State private var adminMovies: [AdminMovieRecord] = []
+    @State private var adminMoviesTotal = 0
+    @State private var adminMoviesPage = 1
+    @State private var adminMoviesTotalPages = 1
+    @State private var adminMoviesQuery = ""
+    @State private var showMovieEditor = false
+    @State private var editingMovieSlug: String?
+    @State private var formMovieSlug = ""
+    @State private var formMovieName = ""
+    @State private var formMovieOriginName = ""
+    @State private var formMovieYear = ""
+    @State private var formMovieQuality = "FHD"
+    @State private var formMovieLang = "Vietsub"
+    @State private var formMovieType = "single"
+    @State private var formMovieEpisode = ""
+    @State private var formMoviePosterUrl = ""
+
     var body: some View {
         ZStack(alignment: .top) {
             ManiFlixTheme.background(scheme: colorScheme)
@@ -84,6 +136,10 @@ struct AdminPanelView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         switch selectedSection {
+                        case .seasonal:
+                            seasonalSection
+                        case .movies:
+                            moviesSection
                         case .announcements:
                             announcementsSection
                         case .users:
@@ -122,6 +178,9 @@ struct AdminPanelView: View {
         }
         .task(id: selectedSection) {
             await reloadCurrentSection()
+        }
+        .sheet(isPresented: $showMovieEditor) {
+            movieEditorSheet
         }
     }
 
@@ -682,6 +741,379 @@ struct AdminPanelView: View {
         }
     }
 
+    // MARK: - 6. Lễ hội & Icon
+
+    private var seasonalSection: some View {
+        let previewPack = seasonalIconPack == "auto"
+            ? (seasonalMode == "manual" ? seasonalManualSeason : (seasonalConfig?.autoSeason ?? "default"))
+            : seasonalIconPack
+        let customTrim = seasonalCustomIconUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        let previewURL: URL? = !customTrim.isEmpty
+            ? URL(string: customTrim)
+            : URL(string: "\(prefs.normalizedBaseURL)/api/theme/icon.png?pack=\(previewPack)&v=\(Int(seasonalConfig?.updatedAt ?? 1))")
+
+        return VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    AsyncImage(url: previewURL) { phase in
+                        switch phase {
+                        case .success(let image):
+                            image.resizable().aspectRatio(contentMode: .fill)
+                        default:
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(prefs.currentAccentColor.opacity(0.22))
+                                .overlay(Image(systemName: "sparkles").foregroundColor(prefs.currentAccentColor))
+                        }
+                    }
+                    .frame(width: 56, height: 56)
+                    .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .strokeBorder(ManiFlixTheme.cardStroke(colorScheme), lineWidth: 0.7)
+                    )
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Giao diện Lễ hội & Icon App")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                        Text("Ngày VN: \(seasonalConfig?.serverDateVn ?? "Đang tải") • Mùa chạy: \(seasonalConfig?.activeSeason ?? "none")")
+                            .font(.caption)
+                            .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                        Text("Icon gói: \(previewPack)")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundColor(prefs.currentAccentColor)
+                    }
+                    Spacer()
+                }
+
+                Divider().opacity(0.35)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Chế độ lịch lễ hội")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                    Picker("Chế độ", selection: $seasonalMode) {
+                        Text("Tự động").tag("auto")
+                        Text("Thủ công").tag("manual")
+                        Text("Tắt").tag("off")
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                if seasonalMode == "manual" {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Chọn dịp lễ (Thủ công)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 102), spacing: 8)], spacing: 8) {
+                            ForEach(adminSeasonalOptions) { item in
+                                let active = seasonalManualSeason == item.id
+                                Button {
+                                    Haptics.impact(.light)
+                                    seasonalManualSeason = item.id
+                                } label: {
+                                    Text(item.label)
+                                        .font(.caption.weight(.semibold))
+                                        .lineLimit(1)
+                                        .foregroundColor(active ? ManiFlixTheme.accentInkColor : ManiFlixTheme.primaryText(colorScheme))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 8)
+                                        .padding(.horizontal, 6)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .fill(active ? prefs.currentAccentColor : ManiFlixTheme.cardFill(colorScheme))
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .strokeBorder(active ? prefs.currentAccentColor : ManiFlixTheme.cardStroke(colorScheme), lineWidth: 0.6)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Bảng màu Giáng Sinh")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                    Picker("Bảng màu Noel", selection: $seasonalXmasPalette) {
+                        Text("Tự xoay").tag("auto")
+                        Text("Pine").tag("pine")
+                        Text("Crimson").tag("crimson")
+                        Text("Frost").tag("frost")
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Gói Icon Sự kiện (Web / Desktop / TV / iOS Header)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 98), spacing: 8)], spacing: 8) {
+                        ForEach(adminIconPackOptions) { pack in
+                            let active = seasonalIconPack == pack.id
+                            let thumbSlug = pack.id == "auto" ? (seasonalConfig?.autoSeason ?? "default") : pack.id
+                            let thumbURL = URL(string: "\(prefs.normalizedBaseURL)/api/theme/icon.png?pack=\(thumbSlug)")
+                            Button {
+                                Haptics.impact(.light)
+                                seasonalIconPack = pack.id
+                            } label: {
+                                VStack(spacing: 5) {
+                                    AsyncImage(url: thumbURL) { phase in
+                                        switch phase {
+                                        case .success(let image):
+                                            image.resizable().aspectRatio(contentMode: .fill)
+                                        default:
+                                            Color.secondary.opacity(0.2)
+                                        }
+                                    }
+                                    .frame(width: 34, height: 34)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                                    Text(pack.label)
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .lineLimit(1)
+                                        .foregroundColor(active ? ManiFlixTheme.accentInkColor : ManiFlixTheme.primaryText(colorScheme))
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .padding(.horizontal, 4)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .fill(active ? prefs.currentAccentColor : ManiFlixTheme.cardFill(colorScheme))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .strokeBorder(active ? prefs.currentAccentColor : ManiFlixTheme.cardStroke(colorScheme), lineWidth: 0.6)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("URL Icon tuỳ chỉnh (tuỳ chọn, để trống = dùng gói trên)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                    HStack(spacing: 8) {
+                        adminField("https://.../icon.png", text: $seasonalCustomIconUrl)
+                            .autocapitalization(.none)
+                            .disableAutocorrection(true)
+                        if !seasonalCustomIconUrl.isEmpty {
+                            Button("Xoá") {
+                                seasonalCustomIconUrl = ""
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(.red)
+                        }
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    Button {
+                        Task { await saveSeasonalTheme() }
+                    } label: {
+                        Text("Lưu & Áp dụng")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(ManiFlixTheme.accentInkColor)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 42)
+                            .background(
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(prefs.currentAccentColor)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isLoading)
+
+                    Button {
+                        Task { await resetSeasonalTheme() }
+                    } label: {
+                        Text("Về mặc định")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                            .padding(.horizontal, 14)
+                            .frame(height: 42)
+                            .background(
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(ManiFlixTheme.cardFill(colorScheme))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .strokeBorder(ManiFlixTheme.cardStroke(colorScheme), lineWidth: 0.6)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isLoading)
+                }
+            }
+            .padding(14)
+            .adaptiveGlassCard(cornerRadius: 16)
+        }
+    }
+
+    // MARK: - 7. Kho phim (CRUD)
+
+    private var moviesSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                adminField("Tìm tên hoặc slug phim...", text: $adminMoviesQuery)
+                    .autocapitalization(.none)
+                    .disableAutocorrection(true)
+                    .onSubmit {
+                        adminMoviesPage = 1
+                        Task { await loadAdminMovies() }
+                    }
+
+                actionButton("Tìm", tint: prefs.currentAccentColor) {
+                    adminMoviesPage = 1
+                    Task { await loadAdminMovies() }
+                }
+
+                actionButton("+ Thêm", tint: .green) {
+                    openCreateMovieEditor()
+                }
+            }
+
+            HStack {
+                Text("Tổng \(adminMoviesTotal) phim • Trang \(adminMoviesPage)/\(adminMoviesTotalPages)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                Spacer()
+                if adminMoviesPage > 1 {
+                    actionButton("Trước", tint: .secondary) {
+                        adminMoviesPage = max(1, adminMoviesPage - 1)
+                        Task { await loadAdminMovies() }
+                    }
+                }
+                if adminMoviesPage < adminMoviesTotalPages {
+                    actionButton("Sau", tint: prefs.currentAccentColor) {
+                        adminMoviesPage = min(adminMoviesTotalPages, adminMoviesPage + 1)
+                        Task { await loadAdminMovies() }
+                    }
+                }
+            }
+
+            if adminMovies.isEmpty {
+                emptyRow("Không có phim nào khớp bộ lọc.")
+            } else {
+                ForEach(adminMovies) { movie in
+                    HStack(spacing: 10) {
+                        AsyncImage(url: movie.displayPosterURL) { phase in
+                            switch phase {
+                            case .success(let img):
+                                img.resizable().aspectRatio(contentMode: .fill)
+                            default:
+                                Color.secondary.opacity(0.2)
+                            }
+                        }
+                        .frame(width: 44, height: 64)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(movie.name)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                                .lineLimit(1)
+                            if let orig = movie.origin_name, !orig.isEmpty {
+                                Text(orig)
+                                    .font(.caption)
+                                    .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                                    .lineLimit(1)
+                            }
+                            HStack(spacing: 5) {
+                                if let y = movie.year?.value, y > 0 {
+                                    tagBadge(String(y), color: prefs.currentAccentColor)
+                                }
+                                if let q = movie.quality, !q.isEmpty {
+                                    tagBadge(q, color: .blue)
+                                }
+                                if let l = movie.lang, !l.isEmpty {
+                                    tagBadge(l, color: .green)
+                                }
+                            }
+                        }
+
+                        Spacer(minLength: 4)
+
+                        VStack(spacing: 6) {
+                            actionButton("Sửa", tint: prefs.currentAccentColor) {
+                                openEditMovieEditor(movie)
+                            }
+                            actionButton("Xoá", tint: .red) {
+                                Task { await deleteAdminMovie(slug: movie.slug, name: movie.name) }
+                            }
+                        }
+                    }
+                    .padding(12)
+                    .adaptiveGlassCard(cornerRadius: 14)
+                }
+            }
+        }
+    }
+
+    private var movieEditorSheet: some View {
+        NavigationView {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(editingMovieSlug == nil ? "Thêm phim mới" : "Chỉnh sửa phim")
+                        .font(.headline)
+                        .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+
+                    if editingMovieSlug == nil {
+                        adminField("Slug (để trống tự tạo)", text: $formMovieSlug)
+                            .autocapitalization(.none)
+                            .disableAutocorrection(true)
+                    } else {
+                        Text("Slug: \(editingMovieSlug ?? "")")
+                            .font(.caption.monospaced())
+                            .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                    }
+
+                    adminField("Tên phim (Tiếng Việt) *", text: $formMovieName)
+                    adminField("Tên gốc (Tiếng Anh)", text: $formMovieOriginName)
+                    adminField("Năm phát hành (vd: 2026)", text: $formMovieYear)
+                        .keyboardType(.numberPad)
+                    adminField("Chất lượng (FHD / HD / 4K)", text: $formMovieQuality)
+                    adminField("Ngôn ngữ (Vietsub / Thuyết Minh)", text: $formMovieLang)
+                    adminField("Loại (single / series / hoathinh)", text: $formMovieType)
+                        .autocapitalization(.none)
+                    adminField("Tập hiện tại (vd: Full / Tập 12)", text: $formMovieEpisode)
+                    adminField("URL Poster", text: $formMoviePosterUrl)
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
+
+                    Button {
+                        Task { await saveAdminMovieForm() }
+                    } label: {
+                        Text(editingMovieSlug == nil ? "Tạo phim" : "Lưu thay đổi")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(ManiFlixTheme.accentInkColor)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(prefs.currentAccentColor)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(formMovieName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLoading)
+                }
+                .padding(16)
+            }
+            .background(ManiFlixTheme.background(scheme: colorScheme).ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Đóng") { showMovieEditor = false }
+                }
+            }
+        }
+    }
+
     // MARK: - UI Helpers
 
     private func adminField(_ placeholder: String, text: Binding<String>) -> some View {
@@ -763,6 +1195,24 @@ struct AdminPanelView: View {
         defer { isLoading = false }
         do {
             switch selectedSection {
+            case .seasonal:
+                let cfg = try await ManiFlixAPI.shared.fetchAdminSeasonalConfig()
+                seasonalConfig = cfg
+                seasonalMode = cfg.mode ?? "auto"
+                seasonalManualSeason = cfg.manualSeason ?? "christmas"
+                seasonalXmasPalette = cfg.christmasPalette ?? "auto"
+                seasonalIconPack = cfg.iconPack ?? "auto"
+                seasonalCustomIconUrl = cfg.customIconUrl ?? ""
+            case .movies:
+                let res = try await ManiFlixAPI.shared.fetchAdminMovies(
+                    token: token,
+                    query: adminMoviesQuery,
+                    page: adminMoviesPage
+                )
+                adminMovies = res.items ?? []
+                adminMoviesTotal = res.total ?? adminMovies.count
+                adminMoviesPage = res.page ?? adminMoviesPage
+                adminMoviesTotalPages = max(1, res.totalPages ?? 1)
             case .announcements:
                 let res = try await ManiFlixAPI.shared.fetchAdminAnnouncements(token: token)
                 announcements = res.announcements ?? []
@@ -990,6 +1440,150 @@ struct AdminPanelView: View {
             Haptics.impact(.light)
         } catch {
             fundBannerEnabled = !enabled
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func saveSeasonalTheme() async {
+        guard let token = appState.token else { return }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let res = try await ManiFlixAPI.shared.updateAdminSeasonalConfig(
+                token: token,
+                mode: seasonalMode,
+                manualSeason: seasonalManualSeason,
+                christmasPalette: seasonalXmasPalette,
+                iconPack: seasonalIconPack,
+                customIconUrl: seasonalCustomIconUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            seasonalConfig = res
+            seasonalMode = res.mode ?? seasonalMode
+            seasonalManualSeason = res.manualSeason ?? seasonalManualSeason
+            seasonalXmasPalette = res.christmasPalette ?? seasonalXmasPalette
+            seasonalIconPack = res.iconPack ?? seasonalIconPack
+            seasonalCustomIconUrl = res.customIconUrl ?? ""
+            statusMessage = "Đã lưu giao diện lễ hội & icon sự kiện."
+            Haptics.notify(.success)
+            await SeasonalThemeManager.shared.syncIfNeeded(force: true)
+        } catch {
+            errorMessage = error.localizedDescription
+            Haptics.notify(.error)
+        }
+    }
+
+    private func resetSeasonalTheme() async {
+        guard let token = appState.token else { return }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let res = try await ManiFlixAPI.shared.updateAdminSeasonalConfig(token: token, reset: true)
+            seasonalConfig = res
+            seasonalMode = res.mode ?? "auto"
+            seasonalManualSeason = res.manualSeason ?? "christmas"
+            seasonalXmasPalette = res.christmasPalette ?? "auto"
+            seasonalIconPack = res.iconPack ?? "auto"
+            seasonalCustomIconUrl = res.customIconUrl ?? ""
+            statusMessage = "Đã đưa lễ hội & icon về mặc định theo lịch."
+            Haptics.notify(.success)
+            await SeasonalThemeManager.shared.syncIfNeeded(force: true)
+        } catch {
+            errorMessage = error.localizedDescription
+            Haptics.notify(.error)
+        }
+    }
+
+    private func loadAdminMovies() async {
+        guard let token = appState.token else { return }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let res = try await ManiFlixAPI.shared.fetchAdminMovies(
+                token: token,
+                query: adminMoviesQuery,
+                page: adminMoviesPage
+            )
+            adminMovies = res.items ?? []
+            adminMoviesTotal = res.total ?? adminMovies.count
+            adminMoviesPage = res.page ?? adminMoviesPage
+            adminMoviesTotalPages = max(1, res.totalPages ?? 1)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func openCreateMovieEditor() {
+        editingMovieSlug = nil
+        formMovieSlug = ""
+        formMovieName = ""
+        formMovieOriginName = ""
+        formMovieYear = ""
+        formMovieQuality = "FHD"
+        formMovieLang = "Vietsub"
+        formMovieType = "single"
+        formMovieEpisode = ""
+        formMoviePosterUrl = ""
+        showMovieEditor = true
+    }
+
+    private func openEditMovieEditor(_ movie: AdminMovieRecord) {
+        editingMovieSlug = movie.slug
+        formMovieSlug = movie.slug
+        formMovieName = movie.name
+        formMovieOriginName = movie.origin_name ?? ""
+        formMovieYear = movie.year.map { String($0.value) } ?? ""
+        formMovieQuality = movie.quality ?? "FHD"
+        formMovieLang = movie.lang ?? "Vietsub"
+        formMovieType = movie.type ?? "single"
+        formMovieEpisode = movie.episode_current ?? ""
+        formMoviePosterUrl = movie.poster_url ?? ""
+        showMovieEditor = true
+    }
+
+    private func saveAdminMovieForm() async {
+        guard let token = appState.token else { return }
+        isLoading = true
+        defer { isLoading = false }
+        var body: [String: Any] = [
+            "name": formMovieName.trimmingCharacters(in: .whitespacesAndNewlines),
+            "origin_name": formMovieOriginName.trimmingCharacters(in: .whitespacesAndNewlines),
+            "quality": formMovieQuality.trimmingCharacters(in: .whitespacesAndNewlines),
+            "lang": formMovieLang.trimmingCharacters(in: .whitespacesAndNewlines),
+            "type": formMovieType.trimmingCharacters(in: .whitespacesAndNewlines),
+            "episode_current": formMovieEpisode.trimmingCharacters(in: .whitespacesAndNewlines),
+            "poster_url": formMoviePosterUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        ]
+        if let yr = Int(formMovieYear.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            body["year"] = yr
+        }
+        do {
+            if let editSlug = editingMovieSlug {
+                _ = try await ManiFlixAPI.shared.updateAdminMovie(token: token, slug: editSlug, body: body)
+                statusMessage = "Đã cập nhật phim \(formMovieName)."
+            } else {
+                let rawSlug = formMovieSlug.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !rawSlug.isEmpty { body["slug"] = rawSlug }
+                _ = try await ManiFlixAPI.shared.createAdminMovie(token: token, body: body)
+                statusMessage = "Đã thêm phim \(formMovieName)."
+            }
+            showMovieEditor = false
+            Haptics.notify(.success)
+            await loadAdminMovies()
+        } catch {
+            errorMessage = error.localizedDescription
+            Haptics.notify(.error)
+        }
+    }
+
+    private func deleteAdminMovie(slug: String, name: String) async {
+        guard let token = appState.token else { return }
+        do {
+            _ = try await ManiFlixAPI.shared.deleteAdminMovie(token: token, slug: slug)
+            adminMovies.removeAll { $0.slug == slug }
+            adminMoviesTotal = max(0, adminMoviesTotal - 1)
+            statusMessage = "Đã xoá phim \(name)."
+            Haptics.impact(.light)
+        } catch {
             errorMessage = error.localizedDescription
         }
     }

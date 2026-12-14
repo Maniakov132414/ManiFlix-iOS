@@ -793,6 +793,59 @@ struct AdminFundBannerResponse: Codable {
     let error: String?
 }
 
+struct AdminSeasonalConfigResponse: Codable {
+    let ok: Bool?
+    let success: Bool?
+    let serverDateVn: String?
+    let autoSeason: String?
+    let activeSeason: String?
+    let mode: String?
+    let manualSeason: String?
+    let christmasPalette: String?
+    let effectiveChristmasPalette: String?
+    let iconPack: String?
+    let effectiveIconPack: String?
+    let customIconUrl: String?
+    let iconUrl: String?
+    let updatedAt: Double?
+    let error: String?
+}
+
+struct AdminMovieRecord: Codable, Identifiable, Hashable {
+    var id: String { slug }
+    let slug: String
+    let name: String
+    let origin_name: String?
+    let year: FlexibleInt?
+    let quality: String?
+    let lang: String?
+    let type: String?
+    let episode_current: String?
+    let poster_url: String?
+    let thumb_url: String?
+
+    var displayPosterURL: URL? {
+        ImageURLResolver.resolve(poster_url ?? thumb_url)
+    }
+}
+
+struct AdminMoviesListResponse: Codable {
+    let success: Bool?
+    let total: Int?
+    let page: Int?
+    let limit: Int?
+    let totalPages: Int?
+    let items: [AdminMovieRecord]?
+    let error: String?
+}
+
+struct AdminMovieMutationResponse: Codable {
+    let success: Bool?
+    let movie: AdminMovieRecord?
+    let deleted: Int?
+    let error: String?
+}
+
 struct AuthResponse: Codable {
     let success: Bool?
     let error: String?

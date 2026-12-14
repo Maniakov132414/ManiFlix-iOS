@@ -572,4 +572,58 @@ final class ManiFlixAPI {
             token: token
         )
     }
+
+    func fetchAdminSeasonalConfig() async throws -> AdminSeasonalConfigResponse {
+        try await request(path: "/api/theme/seasonal", query: [URLQueryItem(name: "limit", value: "1")], forceRefresh: true)
+    }
+
+    func updateAdminSeasonalConfig(
+        token: String,
+        mode: String? = nil,
+        manualSeason: String? = nil,
+        christmasPalette: String? = nil,
+        iconPack: String? = nil,
+        customIconUrl: String? = nil,
+        reset: Bool = false
+    ) async throws -> AdminSeasonalConfigResponse {
+        var body: [String: Any] = [:]
+        if reset {
+            body["reset"] = true
+        } else {
+            if let mode = mode { body["mode"] = mode }
+            if let manualSeason = manualSeason { body["manualSeason"] = manualSeason }
+            if let christmasPalette = christmasPalette { body["christmasPalette"] = christmasPalette }
+            if let iconPack = iconPack { body["iconPack"] = iconPack }
+            if let customIconUrl = customIconUrl { body["customIconUrl"] = customIconUrl }
+        }
+        return try await request(path: "/api/admin/seasonal-theme", method: "POST", body: body, token: token)
+    }
+
+    func fetchAdminMovies(token: String, query: String = "", page: Int = 1, limit: Int = 25) async throws -> AdminMoviesListResponse {
+        var q: [URLQueryItem] = [
+            URLQueryItem(name: "page", value: String(page)),
+            URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "sort", value: "year"),
+            URLQueryItem(name: "dir", value: "desc")
+        ]
+        let cleanQ = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanQ.isEmpty {
+            q.append(URLQueryItem(name: "q", value: cleanQ))
+        }
+        return try await request(path: "/api/admin/movies", query: q, token: token, forceRefresh: true)
+    }
+
+    func createAdminMovie(token: String, body: [String: Any]) async throws -> AdminMovieMutationResponse {
+        try await request(path: "/api/admin/movies", method: "POST", body: body, token: token)
+    }
+
+    func updateAdminMovie(token: String, slug: String, body: [String: Any]) async throws -> AdminMovieMutationResponse {
+        let encoded = slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? slug
+        return try await request(path: "/api/admin/movies/\(encoded)", method: "PUT", body: body, token: token)
+    }
+
+    func deleteAdminMovie(token: String, slug: String) async throws -> AdminMovieMutationResponse {
+        let encoded = slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? slug
+        return try await request(path: "/api/admin/movies/\(encoded)", method: "DELETE", token: token)
+    }
 }
