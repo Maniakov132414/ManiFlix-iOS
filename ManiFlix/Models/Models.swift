@@ -968,6 +968,8 @@ struct UpcomingItem: Codable, Identifiable, Hashable {
     let genres: [String]?
     let trailerKey: String?
     let trailerUrl: String?
+    let trailerKeys: [String]?
+    let trailerChecked: Bool?
     let pinned: Bool?
     let daysUntil: Int?
     let hypeScore: Int?
@@ -978,7 +980,7 @@ struct UpcomingItem: Codable, Identifiable, Hashable {
     enum CodingKeys: String, CodingKey {
         case id, title, originTitle, enTitle, category, releaseDate
         case poster, backdrop, overview, genres
-        case trailerKey, trailerUrl, pinned, daysUntil, hypeScore
+        case trailerKey, trailerUrl, trailerKeys, trailerChecked, pinned, daysUntil, hypeScore
         case lifecycle, availableSlug, inVnTheaters
     }
 
@@ -995,6 +997,8 @@ struct UpcomingItem: Codable, Identifiable, Hashable {
         genres: [String]? = nil,
         trailerKey: String? = nil,
         trailerUrl: String? = nil,
+        trailerKeys: [String]? = nil,
+        trailerChecked: Bool? = nil,
         pinned: Bool? = nil,
         daysUntil: Int? = nil,
         hypeScore: Int? = nil,
@@ -1014,6 +1018,8 @@ struct UpcomingItem: Codable, Identifiable, Hashable {
         self.genres = genres
         self.trailerKey = trailerKey
         self.trailerUrl = trailerUrl
+        self.trailerKeys = trailerKeys
+        self.trailerChecked = trailerChecked
         self.pinned = pinned
         self.daysUntil = daysUntil
         self.hypeScore = hypeScore
@@ -1046,6 +1052,8 @@ struct UpcomingItem: Codable, Identifiable, Hashable {
         self.genres = (try? c.decodeIfPresent([String].self, forKey: .genres))?.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         self.trailerKey = try? c.decodeIfPresent(String.self, forKey: .trailerKey)
         self.trailerUrl = try? c.decodeIfPresent(String.self, forKey: .trailerUrl)
+        self.trailerKeys = try? c.decodeIfPresent([String].self, forKey: .trailerKeys)
+        self.trailerChecked = try? c.decodeIfPresent(Bool.self, forKey: .trailerChecked)
         self.pinned = try? c.decodeIfPresent(Bool.self, forKey: .pinned)
         if let flexDays = try? c.decodeIfPresent(FlexibleInt.self, forKey: .daysUntil) {
             self.daysUntil = flexDays.value

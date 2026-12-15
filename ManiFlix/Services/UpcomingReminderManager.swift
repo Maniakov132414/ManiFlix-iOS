@@ -16,6 +16,8 @@ struct RemindedUpcomingItem: Codable, Identifiable, Hashable {
     var genres: [String]?
     var trailerKey: String?
     var trailerUrl: String?
+    var trailerKeys: [String]?
+    var trailerChecked: Bool?
     var daysUntil: Int?
     var hypeScore: Int?
     var lifecycle: String?
@@ -37,6 +39,8 @@ struct RemindedUpcomingItem: Codable, Identifiable, Hashable {
         self.genres = item.genres
         self.trailerKey = item.trailerKey
         self.trailerUrl = item.trailerUrl
+        self.trailerKeys = item.trailerKeys
+        self.trailerChecked = item.trailerChecked
         self.daysUntil = item.daysUntil
         self.hypeScore = item.hypeScore
         self.lifecycle = item.lifecycle
@@ -60,6 +64,8 @@ struct RemindedUpcomingItem: Codable, Identifiable, Hashable {
             genres: genres,
             trailerKey: trailerKey,
             trailerUrl: trailerUrl,
+            trailerKeys: trailerKeys,
+            trailerChecked: trailerChecked,
             pinned: false,
             daysUntil: daysUntil,
             hypeScore: hypeScore,
@@ -153,11 +159,13 @@ final class UpcomingReminderManager: ObservableObject {
             if let g = fresh.genres, !g.isEmpty {
                 reminders[idx].genres = g
             }
-            if let key = fresh.trailerKey, !key.isEmpty {
-                reminders[idx].trailerKey = key
-            }
-            if let url = fresh.trailerUrl, !url.isEmpty {
-                reminders[idx].trailerUrl = url
+            // An unchecked schedule entry must not restore a removed trailer.
+            if fresh.trailerChecked == true || (reminders[idx].trailerChecked != true &&
+                (fresh.trailerKeys?.isEmpty == false || fresh.trailerKey?.isEmpty == false || fresh.trailerUrl?.isEmpty == false)) {
+                reminders[idx].trailerKeys = fresh.trailerKeys
+                reminders[idx].trailerChecked = fresh.trailerChecked
+                reminders[idx].trailerKey = fresh.trailerKey
+                reminders[idx].trailerUrl = fresh.trailerUrl
             }
             reminders[idx].daysUntil = fresh.daysUntil ?? reminders[idx].daysUntil
             reminders[idx].hypeScore = fresh.hypeScore ?? reminders[idx].hypeScore
