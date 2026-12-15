@@ -482,7 +482,7 @@ struct MovieDetailView: View {
     }
 
     private func franchiseSeasonChip(_ season: FranchiseSeason) -> some View {
-        let isCurrent = season.slug == slug
+        let isCurrent = season.slug == (detail?.slug ?? slug)
         return NavigationLink(destination: MovieDetailView(slug: season.slug, seedMovie: nil)) {
             Text(season.localizedLabel(uiLang: prefs.uiLanguage, meta: franchiseMeta, allSeasons: franchiseSeasons))
                 .font(.caption.weight(isCurrent ? .semibold : .medium))
@@ -501,6 +501,7 @@ struct MovieDetailView: View {
                 )
         }
         .buttonStyle(.plain)
+        .disabled(isCurrent)
     }
 
     private func episodeSelectorSection(movie: MovieDetail) -> some View {
@@ -659,17 +660,16 @@ struct MovieDetailView: View {
             }
 
             self.detail = movie
-            self.servers = res.episodes ?? []
+            self.servers = (res.episodes ?? []).filter { !$0.server_data.isEmpty }
             self.isLoading = false
 
-            guard !movie.slug.lowercased().hasPrefix("bm-") else { return }
-            let targetSlug = slug
+            let targetSlug = movie.slug
+            guard !targetSlug.lowercased().hasPrefix("bm-"), !slug.lowercased().hasPrefix("bm-") else { return }
             secondaryTask = Task {
-                async let franchiseTask = ManiFlixAPI.shared.fetchFranchise(slug: targetSlug)
                 async let relatedTask: Void = loadRelatedMovies(for: movie)
-                if let fr = try? await franchiseTask, !Task.isCancelled {
-                    self.franchiseMeta = fr
-                    self.franchiseSeasons = TitleLocalizer.sortFranchiseSeasons(fr.seasons ?? [], baseTitle: fr.baseTitle)
+                if let fr = try? await ManiFlixAPI.shared.fetchFranchise(slug: targetSlug),
+                   !Task.isCancelled, detail?.slug == targetSlug {
+                    await applyFranchise(fr, for: targetSlug)
                 }
                 _ = await relatedTask
             }
@@ -678,6 +678,31 @@ struct MovieDetailView: View {
                 self.errorMsg = error.localizedDescription
                 self.isLoading = false
             }
+        }
+    }
+
+    @MainActor
+    private func applyFranchise(_ response: FranchiseResponse, for current: String) async {
+        // One hop only. Keep the original detail usable while validating the new server.
+        var activeSlug = current
+        if let key = response.replacementSlug(for: current), !appState.isBlocked(slug: key),
+           let replacement = try? await ManiFlixAPI.shared.fetchMovieDetail(slug: key),
+           let movie = replacement.movie, movie.slug == key, replacement.status != false,
+           let sources = replacement.episodes?.filter({ !$0.server_data.isEmpty }),
+           let first = sources.firstIndex(where: {
+               $0.server_data.first?.link_m3u8?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+           }) {
+            guard !Task.isCancelled, detail?.slug == current else { return }
+            detail = movie
+            servers = sources
+            selectedServerIdx = first
+            activeSlug = key
+            relatedMovies.removeAll { $0.slug == key }
+        }
+        guard !Task.isCancelled, detail?.slug == activeSlug else { return }
+        franchiseMeta = response
+        franchiseSeasons = response.parts(including: activeSlug).filter {
+            !appState.isBlocked(slug: $0.slug) && (activeSlug == current || $0.slug != current)
         }
     }
 
@@ -712,7 +737,7 @@ struct MovieDetailView: View {
         guard !Task.isCancelled else { return }
         self.relatedMovies = Array(
             candidates
-                .filter { $0.slug != slug && !appState.isBlocked(slug: $0.slug) }
+                .filter { $0.slug != slug && $0.slug != detail?.slug && !appState.isBlocked(slug: $0.slug) }
                 .prefix(12)
         )
     }

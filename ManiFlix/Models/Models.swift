@@ -260,6 +260,28 @@ struct FranchiseResponse: Codable {
     let baseTitleEn: String?
     let baseTitleRomaji: String?
     let seasons: [FranchiseSeason]?
+    let canonicalSlug: String?
+
+    // Only follow an explicit, playable replacement from this same response.
+    func replacementSlug(for slug: String) -> String? {
+        guard status == true, let key = canonicalSlug, key != slug,
+              !key.hasPrefix("bm-"),
+              key.range(of: "^[a-z0-9]+(?:-[a-z0-9]+)*$", options: .regularExpression) != nil,
+              seasons?.contains(where: { $0.slug == key && $0.playable == true }) == true
+        else { return nil }
+        return key
+    }
+
+    func parts(including current: String) -> [FranchiseSeason] {
+        guard status != false else { return [] }
+        var seen = Set<String>()
+        let parts = (seasons ?? []).filter {
+            !$0.slug.isEmpty && !$0.slug.lowercased().hasPrefix("bm-") &&
+            ($0.slug == current || $0.playable != false) && seen.insert($0.slug).inserted
+        }
+        guard parts.count > 1, seen.contains(current) else { return [] }
+        return TitleLocalizer.sortFranchiseSeasons(parts, baseTitle: baseTitle)
+    }
 
     func localizedHeader(uiLang: String, count: Int) -> String {
         let isEn = uiLang == "en"
@@ -295,6 +317,7 @@ struct FranchiseSeason: Codable, Identifiable, Hashable {
     let quality: String?
     let lang: String?
     let episodeCurrent: String?
+    let playable: Bool?
 
     var displayFullTitle: String {
         let short = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

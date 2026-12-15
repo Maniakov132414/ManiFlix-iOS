@@ -10,30 +10,28 @@ struct CatalogSearchView: View {
     @State private var isSearching = false
     @State private var hasSearched = false
     @State private var debounceTask: Task<Void, Never>?
-
-    private let suggestions = ["Hành động", "Khoa học viễn tưởng", "Hình sự", "Tâm lý", "Hoạt hình", "Kinh dị"]
+    @State private var showGenrePicker = false
 
     var body: some View {
+        let visible = results.filter { !$0.slug.lowercased().hasPrefix("bm-") && !appState.isBlocked(slug: $0.slug) }
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                ScrollView(.horizontal, showsIndicators: false) {
+                Button {
+                    Haptics.impact(.light)
+                    showGenrePicker = true
+                } label: {
                     HStack(spacing: 8) {
-                        ForEach(suggestions, id: \.self) { topic in
-                            Button {
-                                query = topic
-                                performSearch(immediate: true)
-                            } label: {
-                                Text(topic)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                            }
-                            .adaptiveGlassCapsule(interactive: true)
-                        }
+                        Label(prefs.tr("Thể loại", "Genres"), systemImage: "line.3.horizontal.decrease.circle")
+                        Spacer()
+                        Image(systemName: "chevron.down").font(.caption.bold())
                     }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
                     .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
                 }
+                .adaptiveGlassCapsule(interactive: true)
+                .padding(.horizontal, 16)
 
                 if isSearching {
                     HStack {
@@ -43,7 +41,7 @@ struct CatalogSearchView: View {
                         Spacer()
                     }
                     .padding(.vertical, 50)
-                } else if results.isEmpty {
+                } else if visible.isEmpty {
                     if !hasSearched && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         NavigationLink(destination: UpcomingScheduleView()) {
                             HStack(spacing: 12) {
@@ -96,7 +94,7 @@ struct CatalogSearchView: View {
                         count: ManiFlixTheme.adaptiveGridColumnCount(width: containerWidth)
                     )
                     LazyVGrid(columns: cols, spacing: 14) {
-                        ForEach(results.filter { !appState.isBlocked(slug: $0.slug) }) { movie in
+                        ForEach(visible) { movie in
                             NavigationLink(destination: MovieDetailView(slug: movie.slug, seedMovie: movie)) {
                                 MoviePosterCard(movie: movie)
                             }
@@ -112,8 +110,9 @@ struct CatalogSearchView: View {
         .background(ManiFlixTheme.background(scheme: colorScheme).ignoresSafeArea())
         .readContainerWidth($containerWidth)
         .adaptiveSoftScrollEdge()
-        .navigationTitle("Tìm kiếm")
-        .searchable(text: $query, prompt: "Tên phim, diễn viên...")
+        .sheet(isPresented: $showGenrePicker) { GenrePickerView() }
+        .navigationTitle(prefs.tr("Tìm kiếm", "Search"))
+        .searchable(text: $query, prompt: prefs.tr("Tên phim, diễn viên...", "Film, actor..."))
         .onChange(of: query) { _ in
             performSearch(immediate: false)
         }
@@ -127,21 +126,24 @@ struct CatalogSearchView: View {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             results = []
+            isSearching = false
             hasSearched = false
             return
         }
 
-        debounceTask = Task {
+        isSearching = true
+        debounceTask = Task { @MainActor in
             if !immediate {
                 try? await Task.sleep(nanoseconds: 320_000_000)
             }
             guard !Task.isCancelled else { return }
-            isSearching = true
             do {
                 let res = try await ManiFlixAPI.shared.searchMovies(query: trimmed, page: 1)
+                guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else { return }
                 self.results = res.items ?? []
                 self.hasSearched = true
             } catch {
+                guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else { return }
                 self.results = []
                 self.hasSearched = true
             }

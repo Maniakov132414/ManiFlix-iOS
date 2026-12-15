@@ -54,11 +54,12 @@ struct SecretCatalogView: View {
                         if failed {
                             Button(prefs.tr("Thử lại", "Retry")) { request = UUID() }
                         } else if let result {
-                            if result.items.isEmpty {
+                            let visible = result.items.filter { !appState.isBlocked(slug: $0.slug) }
+                            if visible.isEmpty {
                                 Text(prefs.tr("Chưa có nội dung.", "No titles."))
                             }
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 128), spacing: 12)], spacing: 12) {
-                                ForEach(result.items, id: \.slug) { movie in
+                                ForEach(visible, id: \.slug) { movie in
                                     NavigationLink(destination: MovieDetailView(slug: movie.slug, seedMovie: movie)) {
                                         MoviePosterCard(movie: movie)
                                     }
@@ -86,6 +87,14 @@ struct SecretCatalogView: View {
             }
         }
         .navigationTitle(prefs.tr("Bí mật", "Secret"))
+        .onChange(of: appState.secretMode) { active in
+            if !active {
+                showGenres = false
+                genres = []
+                genreQuery = ""
+                result = nil
+            }
+        }
         .sheet(isPresented: $showGenres) {
             NavigationView {
                 List {
@@ -133,11 +142,11 @@ struct SecretCatalogView: View {
         do {
             if !query.isEmpty { try await Task.sleep(nanoseconds: 220_000_000) }
             let found = try await ManiFlixAPI.shared.fetchSecretGenres(query: query, kind: kind)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, appState.secretMode else { return }
             genres = found
             loadingGenres = false
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, appState.secretMode else { return }
             genreLoadFailed = true
             loadingGenres = false
         }
