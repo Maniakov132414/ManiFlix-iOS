@@ -136,7 +136,7 @@ final class ManiFlixAPI {
         req.httpMethod = method
         req.timeoutInterval = requestTimeout
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("ManiFlix/3.4.0", forHTTPHeaderField: "User-Agent")
+        req.setValue("ManiFlix/3.4.1", forHTTPHeaderField: "User-Agent")
         if forceRefresh {
             req.cachePolicy = .reloadIgnoringLocalCacheData
         }
@@ -199,17 +199,18 @@ final class ManiFlixAPI {
         )
     }
 
-    func fetchSecretGenres(query: String) async throws -> [SecretMoviesPage.Filter] {
+    func fetchSecretGenres(query: String, kind: String = "genre") async throws -> [SecretMoviesPage.Filter] {
         struct Result: Decodable { let items: [SecretMoviesPage.Filter] }
         let result: Result = try await request(path: "/api/secret/filters", query: [
-            URLQueryItem(name: "kind", value: "genre"), URLQueryItem(name: "q", value: query)
+            URLQueryItem(name: "kind", value: kind), URLQueryItem(name: "q", value: query)
         ])
         return result.items
     }
 
-    func fetchSecretMovies(page: Int, genre: String? = nil) async throws -> SecretMoviesPage {
+    func fetchSecretMovies(page: Int, genre: String? = nil, country: String? = nil) async throws -> SecretMoviesPage {
         var query = [URLQueryItem(name: "page", value: String(page)), URLQueryItem(name: "filters", value: "0")]
         if let genre { query.append(URLQueryItem(name: "genre", value: genre)) }
+        if let country { query.append(URLQueryItem(name: "country", value: country)) }
         return try await request(path: "/api/secret/movies", query: query)
     }
 
@@ -231,6 +232,17 @@ final class ManiFlixAPI {
     func fetchGenre(slug: String, page: Int = 1) async throws -> CategoryPageResponse {
         try await request(
             path: "/api/the-loai",
+            query: [
+                URLQueryItem(name: "slug", value: slug),
+                URLQueryItem(name: "page", value: "\(page)")
+            ],
+            cacheTTL: 60
+        )
+    }
+
+    func fetchCountry(slug: String, page: Int = 1) async throws -> CategoryPageResponse {
+        try await request(
+            path: "/api/quoc-gia",
             query: [
                 URLQueryItem(name: "slug", value: slug),
                 URLQueryItem(name: "page", value: "\(page)")

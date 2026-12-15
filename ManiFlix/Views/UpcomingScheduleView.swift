@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 
 enum UpcomingTabBucket: String, CaseIterable, Identifiable {
     case upcoming
@@ -534,13 +535,27 @@ struct UpcomingScheduleView: View {
 struct UpcomingDetailSheet: View {
     let item: UpcomingItem
 
+    private enum Destination: Identifiable {
+        case trailer(UpcomingYouTubeTrailer)
+        case genre(String)
+
+        var id: String {
+            switch self {
+            case .trailer(let video): return "trailer-\(video.id)"
+            case .genre(let label): return "genre-\(label)"
+            }
+        }
+    }
+
     @ObservedObject private var prefs = AppPreferences.shared
     @ObservedObject private var reminderManager = UpcomingReminderManager.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
 
     @State private var detailItem: UpcomingItem?
-    @State private var isLoadingDetail = false
+    @State private var isLoadingDetail = true
+    @State private var detailFailed = false
+    @State private var destination: Destination?
 
     private var activeItem: UpcomingItem {
         detailItem ?? item
@@ -585,6 +600,14 @@ struct UpcomingDetailSheet: View {
             }
             .task(id: item.id) {
                 await refreshDetail()
+            }
+            .sheet(item: $destination) { destination in
+                switch destination {
+                case .genre(let genre):
+                    GenreResultsView(label: genre, slug: nil)
+                case .trailer(let video):
+                    UpcomingTrailerSheet(video: video)
+                }
             }
         }
     }
@@ -712,6 +735,12 @@ struct UpcomingDetailSheet: View {
 
     private var actionButtonsSection: some View {
         let isReminded = reminderManager.isReminded(id: activeItem.id)
+        let video = UpcomingYouTubeTrailer(activeItem) ?? UpcomingYouTubeTrailer(item)
+        let externalURL = [activeItem.trailerUrl, item.trailerUrl].compactMap { raw -> URL? in
+            guard let raw, let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+                  url.scheme == "https", url.host != nil else { return nil }
+            return url
+        }.first
 
         return VStack(spacing: 10) {
             if activeItem.isAvailable, let availableSlug = activeItem.cleanAvailableSlug {
@@ -763,42 +792,84 @@ struct UpcomingDetailSheet: View {
                 }
                 .buttonStyle(.plain)
 
-                if let trailerURL = activeItem.resolvedTrailerURL {
+                if let video {
                     Button {
                         Haptics.impact(.light)
-                        UIApplication.shared.open(trailerURL)
+                        destination = .trailer(video)
                     } label: {
-                        HStack(spacing: 7) {
-                            Image(systemName: "play.rectangle.fill")
-                                .font(.subheadline.weight(.semibold))
-                            Text(prefs.tr("Xem Trailer", "Watch Trailer"))
-                                .font(.subheadline.weight(.semibold))
-                        }
-                        .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
+                        trailerLabel
                     }
                     .buttonStyle(.plain)
                     .adaptiveGlassCard(cornerRadius: 12, interactive: true)
+                } else if let url = externalURL {
+                    Link(destination: url) {
+                        trailerLabel
+                    }
+                    .buttonStyle(.plain)
+                    .adaptiveGlassCard(cornerRadius: 12, interactive: true)
+                }
+            }
+
+            if video == nil && externalURL == nil && !isLoadingDetail {
+                Text(detailFailed
+                    ? prefs.tr("Không tải được thông tin trailer.", "Couldn’t load trailer information.")
+                    : prefs.tr("Phim này chưa có trailer.", "No trailer available yet."))
+                    .font(.footnote)
+                    .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                if detailFailed {
+                    Button(prefs.tr("Thử lại", "Retry")) {
+                        Task { await refreshDetail(forceRefresh: true) }
+                    }
+                }
+                if let url = trailerSearchURL {
+                    Link(prefs.tr("Tìm trailer trên YouTube", "Search YouTube for a trailer"), destination: url)
+                        .font(.subheadline.weight(.semibold))
+                        .tint(prefs.currentAccentColor)
                 }
             }
         }
         .padding(.horizontal, 16)
     }
 
+    private var trailerLabel: some View {
+        Label(prefs.tr("Xem trailer", "Watch trailer"), systemImage: "play.rectangle.fill")
+            .font(.subheadline.weight(.semibold))
+            .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 44)
+    }
+
+    private var trailerSearchURL: URL? {
+        var url = URLComponents(string: "https://www.youtube.com/results")
+        let title = activeItem.localizedPrimaryTitle(prefs.uiLanguage)
+        let year = activeItem.releaseDate?.prefix(4) ?? ""
+        url?.queryItems = [URLQueryItem(name: "search_query", value: "\(title) \(year) trailer")]
+        return url?.url
+    }
+
     @ViewBuilder
     private var genresSection: some View {
-        let genres = activeItem.genres ?? []
+        let fresh = activeItem.genres ?? []
+        let genres = fresh.isEmpty ? (item.genres ?? []) : fresh
         if !genres.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
                     ForEach(genres, id: \.self) { genre in
-                        Text(genre)
-                            .font(.caption2.weight(.medium))
-                            .foregroundColor(ManiFlixTheme.primaryText(colorScheme).opacity(0.9))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .adaptiveGlassCapsule(interactive: false)
+                        Button {
+                            Haptics.impact(.light)
+                            destination = .genre(genre)
+                        } label: {
+                            Text(genre)
+                                .font(.caption.weight(.medium))
+                                .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .adaptiveGlassCapsule(interactive: true)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint(prefs.tr("Xem phim cùng thể loại", "Show movies in this genre"))
                     }
                 }
                 .padding(.horizontal, 16)
@@ -837,14 +908,160 @@ struct UpcomingDetailSheet: View {
         .padding(.horizontal, 16)
     }
 
-    private func refreshDetail() async {
+    private func refreshDetail(forceRefresh: Bool = false) async {
         isLoadingDetail = true
+        detailFailed = false
         defer { isLoadingDetail = false }
 
-        if let res = try? await ManiFlixAPI.shared.fetchUpcomingDetail(id: item.id),
-           let fresh = res.item {
-            detailItem = fresh
-            reminderManager.syncMetadata(from: [fresh])
+        let response = try? await ManiFlixAPI.shared.fetchUpcomingDetail(id: item.id, forceRefresh: forceRefresh)
+        guard !Task.isCancelled else { return }
+        guard let fresh = response?.item, fresh.id == item.id else {
+            detailFailed = true
+            return
         }
+        detailItem = fresh
+        reminderManager.syncMetadata(from: [fresh])
+    }
+}
+
+private struct UpcomingYouTubeTrailer {
+    let id: String
+    let watchURL: URL
+
+    init?(_ item: UpcomingItem) {
+        let raw = item.trailerKey?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let candidates = [raw, Self.videoID(from: item.resolvedTrailerURL)]
+        guard let key = candidates.compactMap({ $0 }).first(where: {
+            $0.range(of: #"^[A-Za-z0-9_-]{11}$"#, options: .regularExpression) != nil && $0.utf8.count == 11
+        }), let url = URL(string: "https://www.youtube.com/watch?v=\(key)") else { return nil }
+        id = key
+        watchURL = url
+    }
+
+    private static func videoID(from url: URL?) -> String? {
+        guard let url, let host = url.host?.lowercased() else { return nil }
+        let parts = url.path.split(separator: "/")
+        if host == "youtu.be" { return parts.first.map(String.init) }
+        guard ["youtube.com", "www.youtube.com", "m.youtube.com", "www.youtube-nocookie.com"].contains(host) else { return nil }
+        if parts.count == 2 && ["embed", "shorts", "live"].contains(String(parts[0])) {
+            return String(parts[1])
+        }
+        guard url.path == "/watch" else { return nil }
+        return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "v" }?.value
+    }
+}
+
+private struct UpcomingTrailerSheet: View {
+    let video: UpcomingYouTubeTrailer
+    @ObservedObject private var prefs = AppPreferences.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var failed = false
+
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(spacing: 16) {
+                    if failed {
+                        Text(prefs.tr("Không thể phát trailer trong ứng dụng. Bạn có thể xem trên YouTube.",
+                                      "This trailer couldn’t play in the app. You can watch it on YouTube."))
+                            .multilineTextAlignment(.center)
+                        Button(prefs.tr("Thử lại", "Retry")) { failed = false }
+                            .buttonStyle(.bordered)
+                    } else {
+                        Color.black
+                            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                            .frame(minHeight: 200)
+                            .overlay(UpcomingTrailerPlayer(video: video, failed: $failed))
+                    }
+                    Link(destination: video.watchURL) {
+                        Label(prefs.tr("Mở trên YouTube", "Open in YouTube"), systemImage: "arrow.up.right.square")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(minHeight: 44)
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle("Trailer")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(prefs.tr("Đóng", "Close")) { dismiss() }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
+        .tint(prefs.currentAccentColor)
+    }
+}
+
+private struct UpcomingTrailerPlayer: UIViewRepresentable {
+    let video: UpcomingYouTubeTrailer
+    @Binding var failed: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator(failed: $failed) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        config.userContentController.add(context.coordinator, name: "trailerError")
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.scrollView.isScrollEnabled = false
+        view.navigationDelegate = context.coordinator
+        // YouTube identifies iOS WebView clients by their bundle ID in the HTTPS referrer.
+        let bundleID = Bundle.main.bundleIdentifier?.lowercased() ?? "bond.maniakov.maniflix"
+        let origin = "https://\(bundleID)"
+        let html = """
+        <!DOCTYPE html><html><head>
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <meta name="referrer" content="strict-origin-when-cross-origin">
+        <style>
+        html,body,#player{margin:0;width:100%;height:100%;border:0;background:#000}
+        body{display:grid;place-items:center}
+        </style>
+        </head><body><div id="player" style="display:grid;place-items:center"><progress></progress></div>
+        <script>
+        function fail() { window.webkit.messageHandlers.trailerError.postMessage(true); }
+        const deadline = setTimeout(fail, 15000);
+        function onYouTubeIframeAPIReady() {
+          new YT.Player('player', {
+            videoId: '\(video.id)',
+            playerVars: { playsinline: 1, origin: '\(origin)' },
+            events: { onReady: () => clearTimeout(deadline), onError: fail }
+          });
+        }
+        </script>
+        <script src="https://www.youtube.com/iframe_api" onerror="fail()"></script>
+        </body></html>
+        """
+        view.loadHTMLString(html, baseURL: URL(string: origin))
+        return view
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        view.navigationDelegate = nil
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "trailerError")
+        view.stopLoading()
+        view.pauseAllMediaPlayback()
+    }
+
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+        @Binding private var failed: Bool
+        init(failed: Binding<Bool>) { _failed = failed }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            if message.frameInfo.isMainFrame { failed = true }
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            if (error as NSError).code != NSURLErrorCancelled { failed = true }
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            if (error as NSError).code != NSURLErrorCancelled { failed = true }
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { failed = true }
     }
 }

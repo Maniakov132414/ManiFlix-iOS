@@ -25,7 +25,13 @@ struct SecretCatalogView: View {
 
     @State private var genres: [SecretMoviesPage.Filter] = []
     @State private var genre: SecretMoviesPage.Filter?
+    @State private var kind = "genre"
     @State private var showGenres = false
+
+    init(initialFilter: SecretMoviesPage.Filter? = nil) {
+        _genre = State(initialValue: initialFilter)
+        _kind = State(initialValue: initialFilter?.kind ?? "genre")
+    }
     @State private var genreQuery = ""
 
     @State private var genreLoadFailed = false
@@ -39,6 +45,7 @@ struct SecretCatalogView: View {
                     VStack(spacing: 16) {
                         Button {
                             genreQuery = ""
+                            kind = genre?.kind ?? "genre"
                             showGenres = true
                         } label: {
                             Label(genre?.label ?? prefs.tr("Thể loại", "Genres"), systemImage: "line.3.horizontal.decrease.circle")
@@ -82,24 +89,31 @@ struct SecretCatalogView: View {
         .sheet(isPresented: $showGenres) {
             NavigationView {
                 List {
+                    Picker(prefs.tr("Bộ lọc", "Filter"), selection: $kind) {
+                        Text(prefs.tr("Thể loại", "Genres")).tag("genre")
+                        Text(prefs.tr("Quốc gia", "Country")).tag("country")
+                    }.pickerStyle(.segmented)
                     if loadingGenres { ProgressView() }
+                    if !loadingGenres && !genreLoadFailed && genres.isEmpty && !genreQuery.isEmpty {
+                        Text(prefs.tr("Không tìm thấy thẻ phù hợp.", "No matching tags."))
+                    }
                     if genreLoadFailed {
                         Button(prefs.tr("Thử lại", "Retry")) { genreRetry += 1 }
                     }
-                    Button(prefs.tr("Tất cả thể loại", "All genres")) { selectGenre(nil) }
+                    Button(prefs.tr("Bỏ bộ lọc", "Clear filter")) { selectGenre(nil) }
                     ForEach(genres) { item in
                         Button { selectGenre(item) } label: {
                             HStack {
                                 Text(item.label)
                                 Spacer()
-                                if item.slug == genre?.slug { Image(systemName: "checkmark") }
+                                if item.kind == genre?.kind && item.slug == genre?.slug { Image(systemName: "checkmark") }
                             }
                         }
                     }
                 }
-                .task(id: "\(genreQuery):\(genreRetry)") { await loadGenres() }
-                .searchable(text: $genreQuery, prompt: prefs.tr("Tìm thể loại", "Search genres"))
-                .navigationTitle(prefs.tr("Thể loại", "Genres"))
+                .task(id: "\(kind):\(genreQuery):\(genreRetry)") { await loadGenres() }
+                .searchable(text: $genreQuery, prompt: prefs.tr("Tìm thẻ khác", "Search other tags"))
+                .navigationTitle(prefs.tr("Bộ lọc", "Filters"))
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(prefs.tr("Đóng", "Close")) { showGenres = false }
@@ -118,7 +132,7 @@ struct SecretCatalogView: View {
         loadingGenres = true
         do {
             if !query.isEmpty { try await Task.sleep(nanoseconds: 220_000_000) }
-            let found = try await ManiFlixAPI.shared.fetchSecretGenres(query: query)
+            let found = try await ManiFlixAPI.shared.fetchSecretGenres(query: query, kind: kind)
             guard !Task.isCancelled else { return }
             genres = found
             loadingGenres = false
@@ -131,7 +145,7 @@ struct SecretCatalogView: View {
 
     private func selectGenre(_ selection: SecretMoviesPage.Filter?) {
         showGenres = false
-        guard genre?.slug != selection?.slug else { return }
+        guard genre?.slug != selection?.slug || genre?.kind != selection?.kind else { return }
         genre = selection
         page = 1
         result = nil
@@ -148,7 +162,11 @@ struct SecretCatalogView: View {
     private func load() async {
         failed = false
         do {
-            let response = try await ManiFlixAPI.shared.fetchSecretMovies(page: page, genre: genre?.slug)
+            let response = try await ManiFlixAPI.shared.fetchSecretMovies(
+                page: page,
+                genre: genre?.kind == "genre" ? genre?.slug : nil,
+                country: genre?.kind == "country" ? genre?.slug : nil
+            )
             guard !Task.isCancelled, appState.secretMode else { return }
             result = response
         } catch {

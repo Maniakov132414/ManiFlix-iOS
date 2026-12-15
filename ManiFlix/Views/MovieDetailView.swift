@@ -15,6 +15,13 @@ struct MovieDetailView: View {
     @State private var franchiseMeta: FranchiseResponse?
     @State private var franchiseSeasons: [FranchiseSeason] = []
     @State private var relatedMovies: [MovieItem] = []
+    private struct TagSelection: Identifiable {
+        let name: String
+        let slug: String?
+        let country: Bool
+        var id: String { (country ? "country:" : "genre:") + (slug ?? name) }
+    }
+    @State private var selectedTag: TagSelection?
     @State private var selectedServerIdx = 0
     @State private var isFranchiseExpanded = true
     @State private var isLoading = true
@@ -108,6 +115,22 @@ struct MovieDetailView: View {
                 }
                 .padding(.bottom, 96)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .sheet(item: $selectedTag) { tag in
+            if slug.lowercased().hasPrefix("bm-") {
+                if appState.secretMode, let key = tag.slug {
+                    NavigationView {
+                        SecretCatalogView(initialFilter: .init(slug: key, label: tag.name, kind: tag.country ? "country" : "genre"))
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button(prefs.tr("Đóng", "Close")) { selectedTag = nil }
+                                }
+                            }
+                    }.navigationViewStyle(.stack)
+                }
+            } else {
+                GenreResultsView(label: tag.name, slug: tag.slug, isCountry: tag.country)
             }
         }
         .readContainerWidth($containerWidth)
@@ -206,12 +229,7 @@ struct MovieDetailView: View {
                     HStack(spacing: 7) {
                         if let q = movie.quality, !q.isEmpty { badgePill(q) }
                         if let ep = movie.episode_current, !ep.isEmpty { badgePill(ep) }
-                        ForEach((movie.country ?? []).prefix(3)) { c in
-                            if let name = c.name, !name.isEmpty { badgePill(name) }
-                        }
-                        ForEach((movie.category ?? []).prefix(5)) { cat in
-                            if let name = cat.name, !name.isEmpty { badgePill(name) }
-                        }
+                        tagButtons(countries: movie.country ?? [], genres: movie.category ?? [])
                     }
                     .padding(.horizontal, isTwoPane ? 20 : 16)
                 }
@@ -375,14 +393,32 @@ struct MovieDetailView: View {
             HStack(spacing: 7) {
                 if let q = movie.quality, !q.isEmpty { badgePill(q) }
                 if let ep = movie.episode_current, !ep.isEmpty { badgePill(ep) }
-                ForEach((movie.country ?? []).prefix(3)) { c in
-                    if let name = c.name, !name.isEmpty { badgePill(name) }
-                }
-                ForEach((movie.category ?? []).prefix(5)) { cat in
-                    if let name = cat.name, !name.isEmpty { badgePill(name) }
-                }
+                tagButtons(countries: movie.country ?? [], genres: movie.category ?? [])
             }
             .padding(.horizontal, panePadding)
+        }
+    }
+
+    @ViewBuilder
+    private func tagButtons(countries: [MovieTag], genres: [MovieTag]) -> some View {
+        ForEach(countries) { tag in tagButton(tag, country: true) }
+        ForEach(genres) { tag in tagButton(tag, country: false) }
+    }
+
+    @ViewBuilder
+    private func tagButton(_ tag: MovieTag, country: Bool) -> some View {
+        if let name = tag.name, !name.isEmpty {
+            if slug.lowercased().hasPrefix("bm-") && (tag.slug?.isEmpty != false || !appState.secretMode) {
+                badgePill(name)
+            } else {
+                Button {
+                    selectedTag = TagSelection(name: name, slug: tag.slug, country: country)
+                } label: {
+                    badgePill(name).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityHint(prefs.tr("Xem phim cùng thẻ", "Browse titles with this tag"))
+                .buttonStyle(.plain)
+            }
         }
     }
 
@@ -626,6 +662,7 @@ struct MovieDetailView: View {
             self.servers = res.episodes ?? []
             self.isLoading = false
 
+            guard !movie.slug.lowercased().hasPrefix("bm-") else { return }
             let targetSlug = slug
             secondaryTask = Task {
                 async let franchiseTask = ManiFlixAPI.shared.fetchFranchise(slug: targetSlug)

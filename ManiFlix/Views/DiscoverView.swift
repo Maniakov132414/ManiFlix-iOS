@@ -6,18 +6,12 @@ private enum DiscoverCategoryFilter: String, CaseIterable, Identifiable {
     case single = "Phim lẻ"
     case anime = "Hoạt hình"
     case tvShows = "TV Shows"
-    case action = "Hành động"
-    case costume = "Cổ trang"
-    case romance = "Tình cảm"
-    case horror = "Kinh dị"
-    case sciFi = "Viễn tưởng"
 
     var id: String { rawValue }
 
     enum Endpoint {
         case latest
         case category(String)
-        case genre(String)
     }
 
     var endpoint: Endpoint {
@@ -27,11 +21,270 @@ private enum DiscoverCategoryFilter: String, CaseIterable, Identifiable {
         case .single: return .category("phim-le")
         case .anime: return .category("hoat-hinh")
         case .tvShows: return .category("tv-shows")
-        case .action: return .genre("hanh-dong")
-        case .costume: return .genre("co-trang")
-        case .romance: return .genre("tinh-cam")
-        case .horror: return .genre("kinh-di")
-        case .sciFi: return .genre("vien-tuong")
+        }
+    }
+}
+
+// Keep the API slug separate from the visible label. Upcoming titles also use English tags.
+private struct DiscoverGenre: Identifiable {
+    let id: String
+    let vi: String
+    let en: String
+    let keys: [String]
+
+    init(_ slug: String, _ vi: String, _ en: String, _ aliases: String...) {
+        id = slug
+        self.vi = vi
+        self.en = en
+        keys = ([slug, vi, en] + aliases).map(Self.key)
+    }
+
+    func title(_ language: String) -> String { language == "en" ? en : vi }
+
+    static func key(_ text: String) -> String {
+        text.lowercased()
+            .folding(options: .diacriticInsensitive, locale: Locale(identifier: "vi"))
+            .replacingOccurrences(of: "đ", with: "d")
+            .split { !$0.isLetter && !$0.isNumber }
+            .joined(separator: "-")
+    }
+
+    static let catalog: [DiscoverGenre] = [
+        .init("am-nhac", "Âm nhạc", "Music", "Phim nhạc", "Musical"),
+        .init("bi-an", "Bí ẩn", "Mystery"),
+        .init("chien-tranh", "Chiến tranh", "War"),
+        .init("chinh-kich", "Chính kịch", "Drama"),
+        .init("chinh-tri-chien-tranh", "Chính trị và chiến tranh", "War & Politics"),
+        .init("co-trang", "Cổ trang", "Period drama"),
+        .init("slice-of-life", "Đời thường", "Slice of Life"),
+        .init("gia-dinh", "Gia đình", "Family"),
+        .init("gia-tuong", "Giả tưởng", "Fantasy", "Giả tượng"),
+        .init("giat-gan", "Giật gân", "Thriller", "Gây cấn"),
+        .init("hai-huoc", "Hài hước", "Comedy", "Hài"),
+        .init("hanh-dong", "Hành động", "Action"),
+        .init("hanh-dong-phieu-luu", "Hành động và phiêu lưu", "Action & Adventure"),
+        .init("hinh-su", "Hình sự", "Crime", "Tội phạm"),
+        .init("hoat-hinh", "Hoạt hình", "Animation", "Anime"),
+        .init("hoc-duong", "Học đường", "School"),
+        .init("hon-nhan", "Hôn nhân", "Marriage"),
+        .init("hu-cau", "Hư cấu", "Fiction"),
+        .init("khoa-hoc", "Khoa học", "Science"),
+        .init("khoa-hoc-vien-tuong", "Khoa học viễn tưởng", "Science fiction", "Sci-Fi", "SciFi"),
+        .init("khoa-hoc-vien-tuong-gia-tuong", "Viễn tưởng và giả tưởng", "Sci-Fi & Fantasy"),
+        .init("kiem-hiep", "Kiếm hiệp", "Wuxia", "Võ hiệp"),
+        .init("kinh-di", "Kinh dị", "Horror"),
+        .init("kinh-dien", "Kinh điển", "Classics"),
+        .init("lgbt", "LGBT", "LGBT"),
+        .init("lich-su", "Lịch sử", "History", "Historical"),
+        .init("mien-tay", "Miền Tây", "Western"),
+        .init("phieu-luu", "Phiêu lưu", "Adventure"),
+        .init("phim-ngan", "Phim ngắn", "Short films"),
+        .init("supernatural", "Siêu nhiên", "Supernatural"),
+        .init("tai-lieu", "Tài liệu", "Documentary", "Chủ đề thực tế"),
+        .init("tam-ly", "Tâm lý", "Psychological"),
+        .init("than-thoai", "Thần thoại", "Mythology"),
+        .init("thanh-xuan", "Thanh xuân", "Youth"),
+        .init("the-thao", "Thể thao", "Sports", "Sport"),
+        .init("thieu-nhi", "Thiếu nhi", "Kids", "Trẻ em", "Children"),
+        .init("thuong-truong", "Thương trường", "Business"),
+        .init("tieu-thuyet-chuyen-the", "Tiểu thuyết chuyển thể", "Novel adaptations"),
+        .init("tinh-ban", "Tình bạn", "Friendship"),
+        .init("tinh-cam", "Tình cảm", "Romance", "Lãng mạn", "Lãng mạng"),
+        .init("tinh-tiet", "Tình tiết", "Plot-driven"),
+        .init("tinh-yeu-ngot-ngao", "Tình yêu ngọt ngào", "Sweet romance"),
+        .init("tra-thu", "Trả thù", "Revenge"),
+        .init("truyen-hinh-thuc-te", "Truyền hình thực tế", "Reality TV", "Reality"),
+        .init("vien-tuong", "Viễn tưởng", "Speculative fiction"),
+        .init("vo-thuat", "Võ thuật", "Martial arts"),
+        .init("xa-hoi-den", "Xã hội đen", "Gangsters")
+    ]
+
+    static func resolve(label: String, slug: String?) -> String {
+        let supplied = key(slug ?? "")
+        let name = key(label)
+        if let match = catalog.first(where: { $0.keys.contains(supplied) })
+            ?? catalog.first(where: { $0.keys.contains(name) }) {
+            return match.id
+        }
+        return supplied.isEmpty ? name : supplied
+    }
+}
+
+struct GenrePickerView: View {
+    @ObservedObject private var prefs = AppPreferences.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    private var filteredGenres: [DiscoverGenre] {
+        let search = DiscoverGenre.key(query)
+        let language = prefs.uiLanguage
+        return DiscoverGenre.catalog.filter { genre in
+            search.isEmpty || genre.keys.contains { $0.contains(search) }
+        }.sorted { $0.title(language).localizedStandardCompare($1.title(language)) == .orderedAscending }
+    }
+
+    var body: some View {
+        NavigationView {
+            List {
+                let genres = filteredGenres
+                if genres.isEmpty {
+                    Text(prefs.tr("Không tìm thấy thể loại phù hợp.", "No matching genres."))
+                        .foregroundColor(.secondary)
+                }
+                ForEach(genres) { genre in
+                    let title = genre.title(prefs.uiLanguage)
+                    NavigationLink(destination: GenreResultsContent(title: title, key: genre.id, isCountry: false)) {
+                        Text(title).padding(.vertical, 5)
+                    }
+                }
+            }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: prefs.tr("Tìm thể loại", "Search genres"))
+            .navigationTitle(prefs.tr("Thể loại", "Genres"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(prefs.tr("Đóng", "Close")) { dismiss() }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
+        .tint(prefs.currentAccentColor)
+    }
+}
+
+struct GenreResultsView: View {
+    let label: String
+    let slug: String?
+    var isCountry: Bool = false
+
+    @ObservedObject private var prefs = AppPreferences.shared
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let countrySlug = DiscoverGenre.key(slug ?? "")
+        let key = isCountry ? (countrySlug.isEmpty ? DiscoverGenre.key(label) : countrySlug)
+                            : DiscoverGenre.resolve(label: label, slug: slug)
+        NavigationView {
+            GenreResultsContent(title: label.isEmpty ? key : label, key: key, isCountry: isCountry)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(prefs.tr("Đóng", "Close")) { dismiss() }
+                    }
+                }
+        }
+        .navigationViewStyle(.stack)
+        .tint(prefs.currentAccentColor)
+    }
+}
+
+private struct GenreResultsContent: View {
+    let title: String
+    let key: String
+    let isCountry: Bool
+
+    @ObservedObject private var appState = AppState.shared
+    @ObservedObject private var prefs = AppPreferences.shared
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var width: CGFloat = UIScreen.main.bounds.width
+    @State private var movies: [MovieItem] = []
+    @State private var scheduled: [UpcomingItem] = []
+    @State private var selectedItem: UpcomingItem?
+    @State private var nextPage = 1
+    @State private var hasMore = true
+    @State private var loading = false
+    @State private var failed = false
+
+    var body: some View {
+        let visible = movies.filter { !appState.isBlocked(slug: $0.slug) }
+        let highlights = scheduled.filter { !appState.isBlocked(slug: $0.cleanAvailableSlug ?? $0.id) }
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 11),
+                            count: ManiFlixTheme.adaptiveGridColumnCount(width: width))
+        ScrollView {
+            VStack(spacing: 16) {
+                if !highlights.isEmpty {
+                    Text(prefs.tr("Trong lịch phát hành", "On the release calendar"))
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                LazyVGrid(columns: columns, spacing: 16) {
+                    ForEach(visible) { movie in
+                        NavigationLink(destination: MovieDetailView(slug: movie.slug, seedMovie: movie)) {
+                            MoviePosterCard(movie: movie)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    ForEach(highlights) { item in
+                        UpcomingPosterCard(item: item) { selectedItem = item }
+                    }
+                }
+
+                if loading {
+                    ProgressView().padding()
+                } else if failed {
+                    Text(prefs.tr("Chưa tải được danh sách phim.", "Couldn’t load titles."))
+                    Button(prefs.tr("Thử lại", "Retry")) { Task { await loadPage() } }
+                } else if hasMore && nextPage > 1 {
+                    Button(prefs.tr("Xem thêm", "Show more")) { Task { await loadPage() } }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .adaptiveGlassCard(cornerRadius: 12, interactive: true)
+                } else if visible.isEmpty && highlights.isEmpty && !hasMore {
+                    Text(prefs.tr("Chưa có phim trong mục này.", "No titles available yet."))
+                        .foregroundColor(.secondary)
+                }
+            }
+            .padding(16)
+        }
+        .background(ManiFlixTheme.background(scheme: colorScheme).ignoresSafeArea())
+        .readContainerWidth($width)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $selectedItem) { UpcomingDetailSheet(item: $0) }
+        .task {
+            if nextPage == 1 && !failed { await loadPage() }
+        }
+    }
+
+    @MainActor
+    private func loadPage() async {
+        guard !loading, hasMore else { return }
+        guard !key.isEmpty else {
+            hasMore = false
+            return
+        }
+        loading = true
+        failed = false
+        defer { loading = false }
+
+        do {
+            let api = ManiFlixAPI.shared
+            let response: CategoryPageResponse
+            if isCountry {
+                response = try await api.fetchCountry(slug: key, page: nextPage)
+            } else {
+                response = try await api.fetchGenre(slug: key, page: nextPage)
+            }
+            guard !Task.isCancelled else { return }
+            let items = response.items ?? []
+            // AniList can have schedule entries for tags absent from the playable catalog.
+            if nextPage == 1 && items.isEmpty && !isCountry {
+                let schedule = try await api.fetchUpcoming()
+                guard !Task.isCancelled else { return }
+                let entries = (schedule.upcoming ?? []) + (schedule.updating ?? []) + (schedule.available ?? [])
+                var seen = Set<String>()
+                scheduled = entries.filter { item in
+                    (item.genres ?? []).contains { DiscoverGenre.resolve(label: $0, slug: nil) == key }
+                        && seen.insert(item.id).inserted
+                }
+            }
+
+            var known = Set(movies.map(\.slug))
+            let fresh = items.filter { known.insert($0.slug).inserted }
+            movies.append(contentsOf: fresh)
+            nextPage += 1
+            hasMore = !fresh.isEmpty && items.count >= 12
+        } catch {
+            if !Task.isCancelled { failed = true }
         }
     }
 }
@@ -129,6 +382,7 @@ struct DiscoverView: View {
     @State private var isLoading = true
     @State private var errorMsg: String?
     @State private var showAccountSheet = false
+    @State private var showGenrePicker = false
     @State private var isSeasonalExpanded = false
     @State private var upcomingHighlights: [UpcomingItem] = []
     @State private var selectedUpcomingItem: UpcomingItem?
@@ -398,6 +652,9 @@ struct DiscoverView: View {
                 }
             }
         }
+        .sheet(isPresented: $showGenrePicker) {
+            GenrePickerView()
+        }
         .sheet(isPresented: $showAccountSheet) {
             AuthSheetView()
         }
@@ -449,6 +706,23 @@ struct DiscoverView: View {
                         interactive: true,
                         tint: isSelected ? prefs.currentAccentColor : nil
                     )
+
+                    if cat == .all {
+                        Button {
+                            Haptics.impact(.light)
+                            showGenrePicker = true
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(prefs.tr("Thể loại", "Genres"))
+                                Image(systemName: "chevron.down").font(.caption2.bold())
+                            }
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                        }
+                        .adaptiveGlassCapsule(interactive: true)
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -934,9 +1208,6 @@ struct DiscoverView: View {
                 newItems = res.items ?? []
             case .category(let type):
                 let res = try await ManiFlixAPI.shared.fetchCategory(type: type, page: targetPage)
-                newItems = res.items ?? []
-            case .genre(let slug):
-                let res = try await ManiFlixAPI.shared.fetchGenre(slug: slug, page: targetPage)
                 newItems = res.items ?? []
             }
 
