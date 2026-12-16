@@ -24,7 +24,7 @@ struct SyncedLyricsView: View {
                     }
                 }
                 .padding(.horizontal, 20)
-                .padding(.vertical, 30)
+                .padding(.vertical, 120)
             }
             .onAppear { center(index, proxy: proxy, animated: false) }
             .onChange(of: index) { value in
@@ -35,7 +35,7 @@ struct SyncedLyricsView: View {
 
     private func center(_ index: Int?, proxy: ScrollViewProxy, animated: Bool) {
         guard let i = index, lines.indices.contains(i), !lines[i].text.isEmpty else { return }
-        withAnimation(animated ? .easeOut(duration: 0.22) : nil) {
+        withAnimation(animated ? .easeInOut(duration: 0.4) : nil) {
             proxy.scrollTo(lines[i].id, anchor: .center)
         }
     }
@@ -44,15 +44,13 @@ struct SyncedLyricsView: View {
         let total = Int(line.start)
         let timestamp = String(format: "%02d:%02d", total / 60, total % 60)
         return Button(action: { onSeek(line.start) }) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(verbatim: timestamp)
-                    .font(.caption.monospacedDigit())
-                    .foregroundColor(active ? .accentColor : .secondary)
-                lyricText(line, active: active)
-                    .font(.title2.weight(active ? .bold : .medium))
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            lyricText(line, active: active)
+                .font(.title.weight(.bold))
+                .multilineTextAlignment(.leading)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .scaleEffect(active || reducedMotion ? 1 : 0.95, anchor: .leading)
+                .animation(reducedMotion ? nil : .easeInOut(duration: 0.34), value: active)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .padding(.vertical, 7)
             .contentShape(Rectangle())
@@ -64,13 +62,13 @@ struct SyncedLyricsView: View {
     }
 
     private func lyricText(_ line: LRCLine, active: Bool) -> Text {
-        guard active, !line.words.isEmpty, let current = line.activeWord(at: currentTime) else {
-            return Text(verbatim: line.text).foregroundColor(active ? .primary : .secondary)
+        guard active, !line.words.isEmpty, let current = line.words.lastIndex(where: { $0.start <= currentTime }) else {
+            return Text(verbatim: line.text).foregroundColor(active ? .white : .white.opacity(0.46))
         }
         let before = line.words.prefix(current).map(\.text).joined()
         let after = line.words.dropFirst(current + 1).map(\.text).joined()
-        return Text(verbatim: before).foregroundColor(.primary)
-            + Text(verbatim: line.words[current].text).foregroundColor(.accentColor).underline()
-            + Text(verbatim: after).foregroundColor(.secondary)
+        return Text(verbatim: before).foregroundColor(.white.opacity(0.9))
+            + Text(verbatim: line.words[current].text).foregroundColor(.white).bold()
+            + Text(verbatim: after).foregroundColor(.white.opacity(0.48))
     }
 }

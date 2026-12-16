@@ -4,6 +4,7 @@ import Combine
 @MainActor
 struct MusicLyricsButton: View {
     @ObservedObject var music: MusicSession
+    @State private var sheetSource: MusicCueSheet?
     @State private var presented = false
     @State private var lines: [LRCLine] = []
     @State private var live = false
@@ -29,16 +30,17 @@ struct MusicLyricsButton: View {
 
     var body: some View {
         Button(action: { presented = true }) {
-            Image(systemName: "quote.bubble")
+            Label(label, systemImage: "quote.bubble.fill").font(.caption.bold()).lineLimit(1).fixedSize()
                 .frame(minWidth: 44, minHeight: 44)
         }
         .disabled(music.current == nil)
         .accessibilityLabel(Text(label))
-        .sheet(isPresented: $presented) { sheet }
+        .fullScreenCover(isPresented: $presented) { sheet }
         .task(id: "\(activeID ?? ""):\(retry)") {
             stopLive()
             errorMessage = nil
             lookupFailed = false
+            sheetSource = nil
             lines = []
             songID = nil
             loading = false
@@ -47,7 +49,14 @@ struct MusicLyricsButton: View {
             loading = true
             do {
                 try await Task.sleep(nanoseconds: 550_000_000)
-                let result = try await TimedLyricsService.shared.lookup(query)
+                let preferred = try? await MusicCueSheet.fetch(id: id, token: AppState.shared.token)
+                try Task.checkCancellation()
+                var result = preferred?.lines(duration: music.duration) ?? []
+                if result.isEmpty {
+                    result = try await TimedLyricsService.shared.lookup(query)
+                } else {
+                    sheetSource = preferred
+                }
                 guard !Task.isCancelled, activeID == id else { return }
                 lines = result
                 songID = id
@@ -66,13 +75,42 @@ struct MusicLyricsButton: View {
     }
 
     private var sheet: some View {
-        NavigationView {
-            VStack(spacing: 12) {
-                if let title = music.current?.title { Text(verbatim: title).font(.headline).lineLimit(2) }
+        ZStack {
+            Color(white: 0.08).ignoresSafeArea()
+            if let cover = music.current?.cover {
+                MusicArtwork(url: cover, size: 430)
+                    .scaleEffect(2.6).blur(radius: 58).opacity(0.52)
+                    .allowsHitTesting(false)
+                    .frame(width: 0, height: 0)
+            }
+            LinearGradient(colors: [.black.opacity(0.10), .black.opacity(0.58)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+            VStack(spacing: 10) {
+                HStack(spacing: 12) {
+                    MusicArtwork(url: music.current?.cover, size: 52)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(music.current?.title ?? label).font(.headline).lineLimit(2)
+                        Text(music.current?.artist ?? "").font(.subheadline).opacity(0.72).lineLimit(1)
+                    }
+                    Spacer()
+                    Button { presented = false } label: {
+                        Image(systemName: "chevron.down").frame(width: 44, height: 44)
+                            .background(.ultraThinMaterial, in: Circle())
+                    }
+                    .accessibilityLabel(english ? "Close lyrics" : "Đóng lời bài hát")
+                }.padding(.horizontal, 20).padding(.top, 10)
                 if !lines.isEmpty && songID == activeID {
                     SyncedLyricsView(lines: lines, currentTime: music.elapsed, onSeek: { music.seek(to: $0) })
                         .id(songID)
                         .environment(\.locale, Locale(identifier: english ? "en" : "vi"))
+                        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.10), .init(color: .black, location: 0.88), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                    HStack(spacing: 8) {
+                        if let sheetSource {
+                            Text(sheetSource.source)
+                            ForEach(sheetSource.credits, id: \.self) { credit in Link(credit.name, destination: credit.url) }
+                        } else {
+                            Link("LRCLIB", destination: URL(string: "https://lrclib.net")!)
+                        }
+                    }.font(.caption).foregroundColor(.white.opacity(0.72))
                     if liveLyrics.isAvailable {
                         Toggle(english ? "Show on Lock Screen" : "Hiện trên màn hình khóa",
                                isOn: Binding(get: { live }, set: setLive))
@@ -93,16 +131,13 @@ struct MusicLyricsButton: View {
                     Spacer()
                 }
                 if let errorMessage { Text(verbatim: errorMessage).font(.callout).foregroundColor(.red) }
-                Link("LRCLIB", destination: URL(string: "https://lrclib.net")!).font(.caption)
+                MusicTransport(music: music, expanded: true)
+                    .padding(.horizontal, 24).padding(.bottom, 10)
             }
-            .padding(.bottom, 8)
-            .navigationTitle(label)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) {
-                Button(english ? "Done" : "Xong") { presented = false }
-            } }
         }
-        .navigationViewStyle(.stack)
+        .preferredColorScheme(.dark)
+        .foregroundColor(.white)
+        .tint(.white)
     }
 
     private func setLive(_ enabled: Bool) {

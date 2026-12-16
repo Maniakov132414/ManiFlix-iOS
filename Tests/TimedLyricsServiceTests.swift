@@ -20,4 +20,8 @@ final class TimedLyricsServiceTests: XCTestCase {
         XCTAssertTrue(try decode(false, "Missing times").isEmpty)
         XCTAssertEqual(try decode(false, "[00:01.00]Example").first?.text,"Example")
     }
+    func testUploaderPrefixRequiresArtistMatch() {
+        XCTAssertEqual(TimedLyricsService.Query(artist: "A", title: "A - Sample", duration: 180)?.title, "Sample")
+        XCTAssertEqual(TimedLyricsService.Query(artist: "B", title: "A - Sample", duration: 180)?.title, "A - Sample")
+    }
 }

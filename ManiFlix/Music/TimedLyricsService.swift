@@ -12,7 +12,12 @@ actor TimedLyricsService {
 
         init?(artist: String, title: String, duration: TimeInterval) {
             let artist = Self.clean(artist)
-            let title = Self.clean(title)
+            var title = Self.clean(title)
+            for separator in [" - ", " – ", " — "] {
+                let parts = title.components(separatedBy: separator)
+                if parts.count == 2, Self.canonical(parts[0]) == Self.canonical(artist) { title = parts[1]; break }
+                if parts.count == 2, Self.canonical(parts[1]) == Self.canonical(artist) { title = parts[0]; break }
+            }
             guard duration.isFinite, (1...3600).contains(duration),
                   !artist.isEmpty, !title.isEmpty,
                   artist.utf8.count <= 512, title.utf8.count <= 512 else { return nil }

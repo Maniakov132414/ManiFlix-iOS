@@ -10,6 +10,7 @@ struct ManiFlixMusicView: View {
     @State private var shelf: Shelf = .browse
     @State private var query = ""
     @State private var term = ""
+    @State private var global = false
     @State private var reload = UUID()
     @State private var results: [AudiusTrack] = []
     @State private var busy = true
@@ -30,17 +31,33 @@ struct ManiFlixMusicView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 Picker(prefs.tr("Danh sách", "Collection"), selection: $shelf) {
-                    Text(term.isEmpty ? prefs.tr("Xu hướng", "Trending") : prefs.tr("Kết quả", "Results")).tag(Shelf.browse)
+                    Text(term.isEmpty ? prefs.tr("Khám phá", "Explore") : prefs.tr("Kết quả", "Results")).tag(Shelf.browse)
                     Text(prefs.tr("Yêu thích", "Favorites")).tag(Shelf.favorites)
                     Text(prefs.tr("Hàng đợi", "Queue")).tag(Shelf.queue)
                 }
                 .pickerStyle(.segmented)
 
+                if shelf == .browse && term.isEmpty {
+                    HStack {
+                        Text(global ? prefs.tr("Xu hướng thế giới", "Global trending") : prefs.tr("Nhạc Việt", "Vietnamese music"))
+                            .font(.title2.bold())
+                        Spacer(minLength: 4)
+                        Button {
+                            global.toggle()
+                            submit("")
+                        } label: {
+                            Label(global ? prefs.tr("Nhạc Việt", "Vietnamese") : prefs.tr("Thế giới", "Global"),
+                                  systemImage: global ? "music.note" : "globe")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(minHeight: 44)
+                        }
+                    }
+                }
                 HStack {
                     Link("Powered by Audius", destination: URL(string: "https://audius.co")!)
                     Spacer()
                     if !term.isEmpty {
-                        Button(prefs.tr("Xu hướng", "Trending")) {
+                        Button(prefs.tr("Khám phá", "Explore")) {
                             query = ""
                             submit("")
                         }
@@ -105,6 +122,7 @@ struct ManiFlixMusicView: View {
             results = []
             query = ""
             term = ""
+            global = false
             problem = nil
             shelf = .browse
         }
@@ -158,7 +176,12 @@ struct ManiFlixMusicView: View {
         problem = nil
         defer { if token == reload { busy = false } }
         do {
-            let rows = try await AudiusCatalog.fetch(term)
+            let rows: [AudiusTrack]
+            if term.isEmpty && !global {
+                rows = try await AudiusCatalog.vietnamese()
+            } else {
+                rows = try await AudiusCatalog.fetch(term)
+            }
             guard !Task.isCancelled, reload == token else { return }
             results = rows
         } catch {
@@ -219,8 +242,8 @@ struct ManiFlixMusicView: View {
         VStack(alignment: .leading, spacing: 12) {
             Divider()
             Text(prefs.tr(
-                "Yêu thích và hàng đợi chỉ lưu trong phiên nghe. Audius nhận từ khóa tìm kiếm. Khi phát nhạc, ứng dụng gửi tên bài, nghệ sĩ và thời lượng đến LRCLIB để tìm lời.",
-                "Favorites and queue last for this session. Searches go to Audius. During playback, the track title, artist and duration go to LRCLIB to find lyrics."
+                "Yêu thích và hàng đợi chỉ lưu trong phiên nghe. Audius nhận từ khóa tìm kiếm. Khi phát nhạc, ứng dụng gửi tên bài, nghệ sĩ và thời lượng đến LRCLIB để tìm lời. Khi đăng nhập, mã bản thu được gửi đến ManiFlix để tìm lời qua Spicy Lyrics trước.",
+                "Favorites and queue last for this session. Searches go to Audius. During playback, the track title, artist and duration go to LRCLIB to find lyrics. When signed in, ManiFlix first uses the recording ID for a Spicy Lyrics lookup."
             ))
             Link(prefs.tr("Điều khoản API Audius", "Audius API Terms"), destination: URL(string: "https://audius.co/documents/ApiTerms.pdf")!)
             Link(prefs.tr("Quyền riêng tư Audius", "Audius Privacy Policy"), destination: URL(string: "https://audius.co/legal/privacy-policy")!)
@@ -232,7 +255,7 @@ struct ManiFlixMusicView: View {
     }
 }
 
-private struct MusicArtwork: View {
+struct MusicArtwork: View {
     let url: URL?
     var size: CGFloat = 52
     @State private var image: UIImage?
@@ -261,7 +284,6 @@ private struct MusicControls: View {
     @ObservedObject var music: MusicSession
     let track: AudiusTrack
     @ObservedObject private var prefs = AppPreferences.shared
-    @State private var dragging: Double?
 
     var body: some View {
         VStack(spacing: 4) {
@@ -276,13 +298,28 @@ private struct MusicControls: View {
                 Spacer()
                 MusicLyricsButton(music: music)
             }
+            MusicTransport(music: music)
+        }
+        .padding(12)
+        .adaptiveGlassCard(cornerRadius: 18)
+    }
+}
 
+@MainActor
+struct MusicTransport: View {
+    @ObservedObject var music: MusicSession
+    var expanded = false
+    @ObservedObject private var prefs = AppPreferences.shared
+    @State private var dragging: Double?
+
+    var body: some View {
+        VStack(spacing: expanded ? 10 : 4) {
             if music.failed {
                 Text(prefs.tr("Không phát được bài này. Nhấn để thử lại.", "Playback failed. Tap retry."))
                     .font(.caption)
             } else {
                 HStack {
-                    Text(time(dragging ?? music.elapsed))
+                    Text(time(dragging ?? music.elapsed)).fixedSize()
                     Slider(value: Binding(
                         get: { min(dragging ?? music.elapsed, max(1, music.duration)) },
                         set: { dragging = $0 }
@@ -294,7 +331,7 @@ private struct MusicControls: View {
                     })
                     .disabled(music.duration <= 0)
                     .accessibilityLabel(prefs.tr("Vị trí phát", "Playback position"))
-                    Text(time(music.duration))
+                    Text(time(music.duration)).fixedSize()
                 }
                 .font(.caption.monospacedDigit())
             }
@@ -310,10 +347,10 @@ private struct MusicControls: View {
                         if music.waiting { ProgressView() }
                         else {
                             Image(systemName: music.failed ? "arrow.clockwise" : (music.playing ? "pause.circle.fill" : "play.circle.fill"))
-                                .font(.system(size: 38))
+                                .font(.system(size: expanded ? 54 : 38))
                         }
                     }
-                    .frame(width: 44, height: 44)
+                    .frame(width: expanded ? 58 : 44, height: expanded ? 58 : 44)
                 }
                 .accessibilityLabel(music.failed ? prefs.tr("Thử lại", "Retry") :
                     (music.playing || music.waiting ? prefs.tr("Tạm dừng", "Pause") : prefs.tr("Phát", "Play")))
@@ -323,11 +360,9 @@ private struct MusicControls: View {
                 .disabled(!music.canAdvance)
                 .accessibilityLabel(prefs.tr("Bài tiếp", "Next track"))
             }
-            .font(.title3)
+            .font(expanded ? .title2 : .title3)
         }
-        .padding(12)
-        .adaptiveGlassCard(cornerRadius: 18)
-        .onChange(of: track.id) { _ in dragging = nil }
+        .onChange(of: music.current?.id) { _ in dragging = nil }
     }
 
     private func time(_ seconds: Double) -> String {

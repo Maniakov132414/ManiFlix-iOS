@@ -55,4 +55,16 @@ final class AudiusCatalogTests: XCTestCase {
         XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value, query)
         XCTAssertTrue(url.absoluteString.contains("%2B"))
     }
+    func testVietnameseShelf() throws {
+        var viet = publicTrack
+        viet["title"] = "Người đi qua"
+        var other = publicTrack
+        other["id"] = "other1"
+        other["title"] = "VSOP"
+        var long = viet
+        long["id"] = "long2"
+        long["duration"] = 7200
+        let songs = AudiusCatalog.vietnameseSongs(try decode([other, long, viet, viet]))
+        XCTAssertEqual(songs.map(\.id), ["abc123"])
+    }
 }
