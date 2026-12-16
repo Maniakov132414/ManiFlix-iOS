@@ -53,6 +53,40 @@ struct UpcomingOutageChecks {
         precondition(different == nil)
         let saved = await reopened.load(source: root.absoluteString)
         precondition(saved?.upcoming?.first?.id == "abc" && saved?.updatedAt == 2)
-        print("HTTP errors, Retry-After, cache isolation and offline calendar passed")
+        let scheduleJSON = #"""
+        {"ok":true, "counts":{"upcoming":11,"updating":1},
+         "upcoming":[{"id":"a","title":"Đường Hầm","originTitle":"Tunnel 2","enTitle":"The Passage"},
+                     {"id":"b","title":"Tunnel Hidden"},
+                     {"id":"bm-secret","title":"Tunnel Private"},
+                     {"id":"c","title":"Tunnel Duplicate"},
+                     {"id":"d","title":"Tunnel Blocked","availableSlug":"blocked"},
+                     {"id":"e","title":"Tunnel Private","availableSlug":"BM-private"},
+                     {"id":"f","title":"Tunnel Cached","availableSlug":"tunnel"}],
+         "updating":[{"id":"u","title":"Tunnel West"}],
+         "available":[{"id":"c","title":"Tunnel Now","lifecycle":"available","availableSlug":"tunnel"},
+                      {"id":"g","title":"Tunnel East","lifecycle":"available","availableSlug":"east"}]}
+        """#
+        let schedule = try JSONDecoder().decode(UpcomingResponse.self, from: Data(scheduleJSON.utf8))
+        let moviesJSON = #"""
+        [{"slug":"tunnel","name":"Tunnel"},{"slug":"tunnel","name":"Duplicate"},
+         {"slug":"east-preview","name":"Tunnel Preview","episode_current":"Trailer"},
+         {"slug":"blocked","name":"Tunnel Hidden"},{"slug":"BM-hidden","name":"Private"}]
+        """#
+        let movies = try JSONDecoder().decode([MovieItem].self, from: Data(moviesJSON.utf8))
+        func search(_ query: String, _ items: [MovieItem], _ releases: UpcomingResponse?) -> FilmSearchResults {
+            FilmSearchResults(query: query, movies: items, schedule: releases,
+                              blocked: { $0 == "b" || $0 == "blocked" })
+        }
+        precondition(schedule.hasMoreReleases && saved?.hasMoreReleases == false)
+        let matches = search("tunNEL", movies, schedule)
+        precondition(matches.sections(first: .available) == [.available, .upcoming])
+        precondition(matches.sections(first: .upcoming) == [.upcoming, .available])
+        precondition(matches.upcoming.map(\.id) == ["a", "u"])
+        precondition(matches.available.map(\.slug) == ["tunnel", "east"])
+        precondition(search("duong-ham", [], schedule).upcoming.first?.id == "a")
+        precondition(search("passage", [], schedule).sections(first: .available) == [.upcoming])
+        precondition(search("tunnel", movies, nil).sections(first: .upcoming) == [.available])
+        precondition(search("unknown", [], schedule).sections(first: .upcoming).isEmpty)
+        print("HTTP errors, Retry-After, offline calendar and bidirectional search passed")
     }
 }

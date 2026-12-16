@@ -219,8 +219,8 @@ struct ManiFlixMusicView: View {
         VStack(alignment: .leading, spacing: 12) {
             Divider()
             Text(prefs.tr(
-                "Yêu thích và hàng đợi chỉ lưu trong phiên. Apple cung cấp bảng xếp hạng, tìm kiếm và ảnh bìa. ManiFlix dùng mã bài để tìm video và lời bài hát. Khi cần, ứng dụng gửi mã bài đến Link để tìm bản nhạc. Video phát qua YouTube. Khi cần, ứng dụng gửi tên bài, nghệ sĩ và thời lượng đến LRCLIB để tìm lời.",
-                "Favorites and queue last for this session. Apple provides charts, search and artwork. ManiFlix uses the song ID to find videos and lyrics. If needed, the app sends this ID to Link to find the song. Videos play on YouTube. If needed, the app sends the title, artist and duration to LRCLIB for lyrics."
+                "Yêu thích và hàng đợi chỉ lưu trong phiên. Apple cung cấp bảng xếp hạng, tìm kiếm và ảnh bìa. ManiFlix dùng mã bài để tìm video và lời bài hát. Khi cần, ứng dụng gửi mã bài đến BiniLink để tìm bản nhạc. Video phát qua YouTube. Khi cần, ứng dụng gửi tên bài, nghệ sĩ và thời lượng đến LRCLIB để tìm lời.",
+                "Favorites and queue last for this session. Apple provides charts, search and artwork. ManiFlix uses the song ID to find videos and lyrics. If needed, the app sends this ID to BiniLink to find the song. Videos play on YouTube. If needed, the app sends the title, artist and duration to LRCLIB for lyrics."
             ))
             Link(prefs.tr("Quyền riêng tư của Apple", "Apple Privacy"), destination: URL(string: "https://www.apple.com/privacy/")!)
         }
@@ -260,6 +260,7 @@ private struct MusicControls: View {
     @ObservedObject private var prefs = AppPreferences.shared
     @State private var link = ""
     @State private var invalid = false
+    @State private var showingLyrics = false
     @FocusState private var editing: Bool
     @Environment(\.verticalSizeClass) private var sizeClass
 
@@ -319,7 +320,7 @@ private struct MusicControls: View {
     private func screen(_ track: AppleTrack) -> some View {
         if music.videoID != nil {
             MusicYouTubePlayer(player: music.player)
-                .frame(minWidth: 200, maxWidth: .infinity, minHeight: 200, maxHeight: sizeClass == .compact ? 220 : 240)
+                .frame(minWidth: 200, maxWidth: .infinity, minHeight: 200, maxHeight: sizeClass == .compact ? 220 : (music.mode == .mv ? 360 : 240))
                 .layoutPriority(1)
         } else if music.resolving {
             ProgressView(prefs.tr("Đang tìm trên YouTube…", "Searching YouTube…"))
@@ -359,10 +360,13 @@ private struct MusicControls: View {
                     }
                     .disabled(!music.canGoBack)
                     .accessibilityLabel(prefs.tr("Bài trước", "Previous track"))
+                    let direct = music.requestedMode == music.mode
+                        ? MusicVideoIDs.watchURL(music.videoID, mv: music.mode == .mv) : nil
                     Button {
-                        music.open(music.requestedMode == .song ? track.songSearch : track.videoSearch)
+                        music.open(direct ?? (music.requestedMode == .song ? track.songSearch : track.videoSearch))
                     } label: {
-                        Label(music.requestedMode == .song ? "YouTube Music" : "YouTube", systemImage: "magnifyingglass")
+                        Label(music.requestedMode == .song ? "YouTube Music" : "YouTube",
+                              systemImage: direct == nil ? "magnifyingglass" : "arrow.up.right.square")
                             .font(.subheadline.bold()).frame(minHeight: 44)
                     }
                     Button { music.step(1) } label: {
@@ -370,6 +374,9 @@ private struct MusicControls: View {
                     }
                     .disabled(!music.canAdvance)
                     .accessibilityLabel(prefs.tr("Bài tiếp", "Next track"))
+                }
+                if music.mode == .song {
+                    MusicLyricsButton(track: track, music: music, presented: $showingLyrics).id(track.id)
                 }
                 HStack {
                     TextField(prefs.tr("Dán liên kết YouTube", "Paste YouTube link"), text: $link)
@@ -382,7 +389,6 @@ private struct MusicControls: View {
                                   "Invalid link. Choose a YouTube video, excluding Shorts."))
                         .font(.footnote).foregroundColor(.orange)
                 }
-                if music.mode == .song { MusicLyricsButton(track: track, music: music).id(track.id) }
             }
         }
     }

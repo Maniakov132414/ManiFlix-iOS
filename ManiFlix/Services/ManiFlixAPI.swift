@@ -634,9 +634,10 @@ final class ManiFlixAPI {
 
     // MARK: - Upcoming Releases & Reminders
 
-    func fetchUpcoming(forceRefresh: Bool = false) async throws -> UpcomingResponse {
+    func fetchUpcoming(forceRefresh: Bool = false, full: Bool = false) async throws -> UpcomingResponse {
         try await request(
             path: "/api/upcoming",
+            query: full ? [URLQueryItem(name: "full", value: "1")] : [],
             cacheTTL: 60,
             forceRefresh: forceRefresh
         )

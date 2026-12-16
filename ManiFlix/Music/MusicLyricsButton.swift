@@ -6,7 +6,7 @@ struct MusicLyricsButton: View {
     @ObservedObject var music: MusicSession
     @Environment(\.scenePhase) private var phase
     @State private var clock: TimeInterval?
-    @State private var presented = false
+    @Binding var presented: Bool
     @State private var sheetSource: MusicCueSheet?
     @State private var lines: [LRCLine] = []
     @State private var loading = true

@@ -2,18 +2,13 @@ import SwiftUI
 
 struct CatalogSearchView: View {
     @ObservedObject private var prefs = AppPreferences.shared
-    @ObservedObject private var appState = AppState.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var containerWidth: CGFloat = UIScreen.main.bounds.width
     @State private var query: String = ""
-    @State private var results: [MovieItem] = []
-    @State private var isSearching = false
-    @State private var hasSearched = false
-    @State private var debounceTask: Task<Void, Never>?
     @State private var showGenrePicker = false
 
     var body: some View {
-        let visible = results.filter { !$0.slug.lowercased().hasPrefix("bm-") && !appState.isBlocked(slug: $0.slug) }
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Button {
@@ -33,86 +28,58 @@ struct CatalogSearchView: View {
                 .adaptiveGlassCapsule(interactive: true)
                 .padding(.horizontal, 16)
 
-                if isSearching {
-                    HStack {
-                        Spacer()
-                        ProgressView()
-                            .tint(prefs.currentAccentColor)
-                        Spacer()
-                    }
-                    .padding(.vertical, 50)
-                } else if visible.isEmpty {
-                    if !hasSearched && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        NavigationLink(destination: ManiFlixMusicView()) {
-                            Label(prefs.tr("Nghe nhạc", "Music"), systemImage: "music.note.list")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(14)
-                                .adaptiveGlassCard(cornerRadius: 14, interactive: true)
-                                .padding(.horizontal, 16)
-                        }
-                        .buttonStyle(.plain)
-
-                        NavigationLink(destination: UpcomingScheduleView()) {
-                            HStack(spacing: 12) {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(prefs.currentAccentColor.opacity(0.18))
-                                    Image(systemName: "calendar.badge.clock")
-                                        .font(.system(size: 17, weight: .semibold))
-                                        .foregroundColor(prefs.currentAccentColor)
-                                }
-                                .frame(width: 40, height: 40)
-
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(prefs.tr("Phim sắp tới", "Upcoming"))
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
-                                    Text(prefs.tr("Những bộ phim sắp ra rạp và chuẩn bị lên sóng.", "What's hitting theaters and coming soon."))
-                                        .font(.caption)
-                                        .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
-                                        .lineLimit(1)
-                                }
-
-                                Spacer(minLength: 4)
-
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.bold))
-                                    .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
-                            }
-                            .padding(12)
+                if term.isEmpty {
+                    NavigationLink(destination: ManiFlixMusicView()) {
+                        Label(prefs.tr("Nghe nhạc", "Music"), systemImage: "music.note.list")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
                             .adaptiveGlassCard(cornerRadius: 14, interactive: true)
                             .padding(.horizontal, 16)
-                        }
-                        .buttonStyle(.plain)
                     }
+                    .buttonStyle(.plain)
 
-                    VStack(spacing: 10) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.title2)
-                            .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
-                        Text(hasSearched ? "Không có kết quả cho \"\(query)\"" : "Tìm theo tên phim, tên gốc hoặc diễn viên")
-                            .font(.subheadline)
-                            .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
-                            .multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 70)
-                } else {
-                    let cols = Array(
-                        repeating: GridItem(.flexible(), spacing: 11),
-                        count: ManiFlixTheme.adaptiveGridColumnCount(width: containerWidth)
-                    )
-                    LazyVGrid(columns: cols, spacing: 14) {
-                        ForEach(visible) { movie in
-                            NavigationLink(destination: MovieDetailView(slug: movie.slug, seedMovie: movie)) {
-                                MoviePosterCard(movie: movie)
+                    NavigationLink(destination: UpcomingScheduleView()) {
+                        HStack(spacing: 12) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(prefs.currentAccentColor.opacity(0.18))
+                                Image(systemName: "calendar.badge.clock")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundColor(prefs.currentAccentColor)
                             }
-                            .buttonStyle(.plain)
+                            .frame(width: 40, height: 40)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(prefs.tr("Phim sắp tới", "Upcoming"))
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                                Text(prefs.tr("Những bộ phim sắp ra rạp và chuẩn bị lên sóng.", "What's hitting theaters and coming soon."))
+                                    .font(.caption)
+                                    .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                                    .lineLimit(1)
+                            }
+
+                            Spacer(minLength: 4)
+
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.bold))
+                                .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
                         }
+                        .padding(12)
+                        .adaptiveGlassCard(cornerRadius: 14, interactive: true)
+                        .padding(.horizontal, 16)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 92)
+                    .buttonStyle(.plain)
+                    Text(prefs.tr("Tìm theo tên phim, tên gốc hoặc diễn viên", "Search by title, original title or actor"))
+                        .font(.subheadline)
+                        .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 70)
+                } else {
+                    FilmSearchGrid(query: term, first: .available, width: containerWidth)
+                        .padding(.bottom, 92)
                 }
             }
             .padding(.vertical, 10)
@@ -123,41 +90,124 @@ struct CatalogSearchView: View {
         .sheet(isPresented: $showGenrePicker) { GenrePickerView() }
         .navigationTitle(prefs.tr("Tìm kiếm", "Search"))
         .searchable(text: $query, prompt: prefs.tr("Tên phim, diễn viên...", "Film, actor..."))
-        .onChange(of: query) { _ in
-            performSearch(immediate: false)
+    }
+}
+
+/// Reuse the existing schedule while a longer calendar or the catalog loads.
+struct FilmSearchGrid: View {
+    let query: String
+    let first: FilmSearchResults.Section
+    let width: CGFloat
+    var schedule: UpcomingResponse? = nil
+    var scheduleLoading: Bool = false
+
+    private struct Request: Equatable {
+        let query: String
+        let source: String
+    }
+
+    private struct CalendarRequest: Equatable {
+        let source: String
+        let modified: Int64?
+        let needsFull: Bool
+    }
+
+    @ObservedObject private var prefs = AppPreferences.shared
+    @ObservedObject private var appState = AppState.shared
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var completed: Request?
+    @State private var catalog: [MovieItem]?
+    @State private var calendar: UpcomingResponse?
+    @State private var calendarLoading = true
+    @State private var selectedItem: UpcomingItem?
+
+    var body: some View {
+        let request = Request(query: query, source: prefs.normalizedBaseURL)
+        let hasCatalog = completed == request
+        let calendarRequest = CalendarRequest(source: request.source, modified: schedule?.updatedAt,
+                                              needsFull: first == .available || schedule?.hasMoreReleases == true)
+        let releases = calendarRequest.needsFull ? (calendar ?? schedule) : schedule
+        let loading = !hasCatalog || scheduleLoading || (calendarRequest.needsFull && calendarLoading)
+        let blocked = Set(appState.blockedMovies.map { $0.slug.lowercased() })
+        let result = FilmSearchResults(query: query, movies: hasCatalog ? (catalog ?? []) : [],
+                                       schedule: releases, blocked: { blocked.contains($0.lowercased()) })
+        let sections = result.sections(first: first)
+        VStack(alignment: .leading, spacing: 18) {
+            ForEach(sections, id: \.self) { section in
+                sectionGrid(section, result: result)
+            }
+            if loading {
+                ProgressView()
+                    .tint(prefs.currentAccentColor)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 30)
+            } else if sections.isEmpty {
+                Text(catalog == nil || releases == nil
+                     ? prefs.tr("Chưa tải được đầy đủ kết quả. Vui lòng thử lại.", "Some results could not load. Please try again.")
+                     : prefs.tr("Không có kết quả cho “\(query)”", "No results for “\(query)”"))
+                    .font(.subheadline)
+                    .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 60)
+            }
         }
-        .onSubmit(of: .search) {
-            performSearch(immediate: true)
+        .padding(.horizontal, 16)
+        .sheet(item: $selectedItem) { UpcomingDetailSheet(item: $0) }
+        .task(id: request) {
+            guard completed != request else { return }
+            do { try await Task.sleep(nanoseconds: 320_000_000) }
+            catch { return }
+            let response = try? await ManiFlixAPI.shared.searchMovies(query: request.query, page: 1)
+            guard !Task.isCancelled, request.source == prefs.normalizedBaseURL else { return }
+            catalog = response.map { $0.items ?? [] }
+            completed = request
+        }
+        .task(id: calendarRequest) {
+            guard calendarRequest.needsFull else { return }
+            await loadCalendar(source: request.source)
         }
     }
 
-    private func performSearch(immediate: Bool) {
-        debounceTask?.cancel()
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            results = []
-            isSearching = false
-            hasSearched = false
-            return
+    private func sectionGrid(_ section: FilmSearchResults.Section, result: FilmSearchResults) -> some View {
+        let cols = Array(repeating: GridItem(.flexible(), spacing: 11),
+                         count: ManiFlixTheme.adaptiveGridColumnCount(width: width))
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(section == .upcoming ? prefs.tr("Sắp chiếu", "Upcoming") : prefs.tr("Có bản xem", "Watch now"))
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: cols, spacing: 14) {
+                if section == .upcoming {
+                    ForEach(result.upcoming) { item in
+                        UpcomingPosterCard(item: item) {
+                            Haptics.impact(.light)
+                            selectedItem = item
+                        }
+                    }
+                } else {
+                    ForEach(result.available) { movie in
+                        NavigationLink(destination: MovieDetailView(slug: movie.slug, seedMovie: movie)) {
+                            MoviePosterCard(movie: movie)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
         }
+    }
 
-        isSearching = true
-        debounceTask = Task { @MainActor in
-            if !immediate {
-                try? await Task.sleep(nanoseconds: 320_000_000)
-            }
-            guard !Task.isCancelled else { return }
-            do {
-                let res = try await ManiFlixAPI.shared.searchMovies(query: trimmed, page: 1)
-                guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else { return }
-                self.results = res.items ?? []
-                self.hasSearched = true
-            } catch {
-                guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed else { return }
-                self.results = []
-                self.hasSearched = true
-            }
-            isSearching = false
-        }
+    @MainActor
+    private func loadCalendar(source: String) async {
+        calendarLoading = true
+        calendar = nil
+        let saved = await UpcomingScheduleCache.shared.load(source: source)
+        guard !Task.isCancelled, source == prefs.normalizedBaseURL else { return }
+        calendar = first == .available ? saved : nil
+        defer { if !Task.isCancelled { calendarLoading = false } }
+        guard let fresh = try? await ManiFlixAPI.shared.fetchUpcoming(full: true),
+              !Task.isCancelled, source == prefs.normalizedBaseURL,
+              await UpcomingScheduleCache.shared.save(fresh, source: source),
+              !Task.isCancelled, source == prefs.normalizedBaseURL else { return }
+        calendar = fresh
     }
 }

@@ -67,7 +67,9 @@ final class MusicSession: NSObject, ObservableObject, WKNavigationDelegate {
         current = track
         videoID = sources[track.id]?[mode]
         resolving = videoID == nil
-        navigation = player.loadHTMLString(Self.document, baseURL: URL(string: "https://phim.maniakov.bond/"))
+        // YouTube identifies a native embed by the installed bundle identifier.
+        let appID = Bundle.main.bundleIdentifier?.lowercased() ?? "bond.maniakov.maniflix"
+        navigation = player.loadHTMLString(Self.document, baseURL: URL(string: "https://\(appID)/"))
     }
 
     func resolve(_ track: AppleTrack) async {
@@ -163,23 +165,33 @@ final class MusicSession: NSObject, ObservableObject, WKNavigationDelegate {
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <style>html,body,#player{width:100%;height:100%;margin:0;border:0;background:#000}</style>
     </head><body><div id="player"></div><script>
-    let player, selected = null, ready = false, position = 0, resume = false;
+    let player, selected = null, ready = false, position = 0, resume = true;
+    function isCurrentSource() {
+      if (!ready || !selected) return false;
+      const url = player.getVideoUrl();
+      return !!url && new URL(url, document.baseURI).searchParams.get('v') === selected;
+    }
     function applySource() {
       if (!selected || !ready) return;
       const source = {videoId: selected, startSeconds: position};
-      if (resume) player.loadVideoById(source);
+      if (resume && !document.hidden) player.loadVideoById(source);
       else player.cueVideoById(source);
     }
     function mount() {
       if (!selected || !window.YT || !YT.Player || player) return;
       player = new YT.Player('player', {
         width: '100%', height: '100%',
-        playerVars: {playsinline: 1, controls: 1, origin: 'https://phim.maniakov.bond'},
-        events: {onReady: e => {
-          if (e.target !== player) return;
-          ready = true;
-          applySource();
-        }}
+        playerVars: {playsinline: 1, controls: 1, origin: new URL(document.baseURI).origin},
+        events: {
+          onReady: e => {
+            if (e.target !== player) return;
+            ready = true;
+            applySource();
+          },
+          onStateChange: e => {
+            if (document.hidden && e.data === YT.PlayerState.PLAYING) pauseMusic();
+          }
+        }
       });
     }
     function onYouTubeIframeAPIReady() { mount(); }
@@ -187,8 +199,11 @@ final class MusicSession: NSObject, ObservableObject, WKNavigationDelegate {
       resume = false;
       if (ready) player.pauseVideo();
     }
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) pauseMusic();
+    });
     function songClock() {
-      if (!ready || !selected) return [];
+      if (!isCurrentSource()) return [];
       const time = player.getPlayerState() === YT.PlayerState.CUED ? position : player.getCurrentTime();
       return [time, player.getDuration()];
     }
@@ -199,11 +214,18 @@ final class MusicSession: NSObject, ObservableObject, WKNavigationDelegate {
     }
     function selectSource(id) {
       if (!id || id === selected) return;
-      if (ready && selected) {
+      // While a new source is loading YouTube can briefly report the old
+      // ID, or report zero seconds. Keep the last valid checkpoint then.
+      if (isCurrentSource()) {
         const state = player.getPlayerState();
-        if (state !== YT.PlayerState.CUED && state !== -1) {
-          position = state === YT.PlayerState.ENDED ? 0 : (player.getCurrentTime() || 0);
-          resume = state === YT.PlayerState.PLAYING || state === YT.PlayerState.BUFFERING;
+        const seconds = player.getCurrentTime();
+        if (state === YT.PlayerState.ENDED) {
+          position = 0;
+          resume = false;
+        } else if (state === YT.PlayerState.PLAYING || state === YT.PlayerState.PAUSED ||
+                   (state === YT.PlayerState.BUFFERING && seconds > 0)) {
+          if (Number.isFinite(seconds) && seconds >= 0) position = seconds;
+          resume = state !== YT.PlayerState.PAUSED;
         }
       }
       selected = id;

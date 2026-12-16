@@ -302,6 +302,7 @@ struct UpcomingScheduleView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var containerWidth: CGFloat = UIScreen.main.bounds.width
+    @State private var query = ""
     @State private var selectedTab: UpcomingTabBucket = .upcoming
     @State private var selectedType: UpcomingTypeFilter = .all
     @State private var sortMode: UpcomingSortMode = .hype
@@ -365,87 +366,23 @@ struct UpcomingScheduleView: View {
     }
 
     var body: some View {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         ZStack(alignment: .top) {
             ManiFlixTheme.background(scheme: colorScheme)
                 .ignoresSafeArea()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(prefs.tr(
-                        "Những bộ phim sắp ra rạp và chuẩn bị lên sóng.",
-                        "What's hitting theaters and coming soon."
-                    ))
-                    .font(.subheadline)
-                    .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
-                    .padding(.horizontal, 16)
-                    .padding(.top, 2)
-
-                    tabPillsBar
-                    typeAndSortBar
-
-                    let titles = filteredSortedItems
-                    if selectedTab != .reminded, let failure {
-                        if !isLoading {
-                            scheduleError(failure)
-                        } else if schedule != nil {
-                            ProgressView(prefs.tr("Đang cập nhật lịch chiếu…", "Updating schedule…"))
-                                .font(.caption)
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
-                    if isLoading && schedule == nil && selectedTab != .reminded {
-                        VStack(spacing: 10) {
-                            ProgressView()
-                                .tint(prefs.currentAccentColor)
-                            Text(prefs.tr("Đang tải lịch chiếu...", "Loading schedule..."))
-                                .font(.caption)
-                                .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 70)
-                    } else if titles.isEmpty && (selectedTab == .reminded || failure == nil || !baseItemsForTab.isEmpty) {
-                        VStack(spacing: 10) {
-                            Image(systemName: selectedTab == .reminded ? "bell.slash" : "calendar.badge.clock")
-                                .font(.title2)
-                                .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
-                            Text(
-                                selectedTab == .reminded
-                                ? prefs.tr(
-                                    "Chưa có phim nào được đặt nhắc. Chạm vào biểu tượng chuông trên phim bạn quan tâm để nhận thông báo khi phim có bản xem.",
-                                    "No reminders yet. Tap the bell on any upcoming title to get notified when it's ready to watch."
-                                )
-                                : prefs.tr(
-                                    "Chưa có phim nào phù hợp với bộ lọc hiện tại.",
-                                    "No titles match the current filter."
-                                )
-                            )
-                            .font(.subheadline)
-                            .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
-                            .multilineTextAlignment(.center)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, 28)
-                        .padding(.vertical, 64)
-                    } else if !titles.isEmpty {
-                        let cols = Array(
-                            repeating: GridItem(.flexible(), spacing: 11),
-                            count: ManiFlixTheme.adaptiveGridColumnCount(width: containerWidth)
-                        )
-                        LazyVGrid(columns: cols, spacing: 16) {
-                            ForEach(titles) { item in
-                                UpcomingPosterCard(item: item) {
-                                    Haptics.impact(.light)
-                                    selectedItem = item
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                    }
+                if term.isEmpty {
+                    scheduleContent
+                } else {
+                    FilmSearchGrid(query: term, first: .upcoming, width: containerWidth,
+                                   schedule: schedule, scheduleLoading: isLoading)
+                        .padding(.top, 8)
+                        .padding(.bottom, 96)
                 }
-                .padding(.top, 6)
-                .padding(.bottom, 96)
             }
         }
+        .searchable(text: $query, prompt: prefs.tr("Tìm trong lịch chiếu và kho phim", "Search upcoming and available titles"))
         .readContainerWidth($containerWidth)
         .adaptiveSoftScrollEdge()
         .navigationTitle(prefs.tr("Phim sắp tới", "Upcoming"))
@@ -463,6 +400,83 @@ struct UpcomingScheduleView: View {
         .sheet(item: $selectedItem) { item in
             UpcomingDetailSheet(item: item)
         }
+    }
+
+    private var scheduleContent: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(prefs.tr(
+                "Những bộ phim sắp ra rạp và chuẩn bị lên sóng.",
+                "What's hitting theaters and coming soon."
+            ))
+            .font(.subheadline)
+            .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+            .padding(.horizontal, 16)
+            .padding(.top, 2)
+
+            tabPillsBar
+            typeAndSortBar
+
+            let titles = filteredSortedItems
+            if selectedTab != .reminded, let failure {
+                if !isLoading {
+                    scheduleError(failure)
+                } else if schedule != nil {
+                    ProgressView(prefs.tr("Đang cập nhật lịch chiếu…", "Updating schedule…"))
+                        .font(.caption)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            if isLoading && schedule == nil && selectedTab != .reminded {
+                VStack(spacing: 10) {
+                    ProgressView()
+                        .tint(prefs.currentAccentColor)
+                    Text(prefs.tr("Đang tải lịch chiếu...", "Loading schedule..."))
+                        .font(.caption)
+                        .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 70)
+            } else if titles.isEmpty && (selectedTab == .reminded || failure == nil || !baseItemsForTab.isEmpty) {
+                VStack(spacing: 10) {
+                    Image(systemName: selectedTab == .reminded ? "bell.slash" : "calendar.badge.clock")
+                        .font(.title2)
+                        .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                    Text(
+                        selectedTab == .reminded
+                        ? prefs.tr(
+                            "Chưa có phim nào được đặt nhắc. Chạm vào biểu tượng chuông trên phim bạn quan tâm để nhận thông báo khi phim có bản xem.",
+                            "No reminders yet. Tap the bell on any upcoming title to get notified when it's ready to watch."
+                        )
+                        : prefs.tr(
+                            "Chưa có phim nào phù hợp với bộ lọc hiện tại.",
+                            "No titles match the current filter."
+                        )
+                    )
+                    .font(.subheadline)
+                    .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                    .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 28)
+                .padding(.vertical, 64)
+            } else if !titles.isEmpty {
+                let cols = Array(
+                    repeating: GridItem(.flexible(), spacing: 11),
+                    count: ManiFlixTheme.adaptiveGridColumnCount(width: containerWidth)
+                )
+                LazyVGrid(columns: cols, spacing: 16) {
+                    ForEach(titles) { item in
+                        UpcomingPosterCard(item: item) {
+                            Haptics.impact(.light)
+                            selectedItem = item
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+        .padding(.top, 6)
+        .padding(.bottom, 96)
     }
 
     private var tabPillsBar: some View {

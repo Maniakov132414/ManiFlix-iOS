@@ -159,6 +159,12 @@ struct MusicVideoIDs: Decodable {
         return raw
     }
 
+    static func watchURL(_ raw: String?, mv: Bool) -> URL? {
+        guard let id = validated(raw) else { return nil }
+        let host = mv ? "www.youtube.com" : "music.youtube.com"
+        return URL(string: "https://\(host)/watch?v=\(id)")
+    }
+
     static func fromLink(_ input: String) -> String? {
         guard let parts = URLComponents(string: input.trimmingCharacters(in: .whitespacesAndNewlines)),
               parts.scheme == "https", let host = parts.host?.lowercased(),
