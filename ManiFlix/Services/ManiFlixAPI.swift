@@ -1,19 +1,5 @@
 import Foundation
 
-enum APIError: LocalizedError {
-    case invalidURL
-    case badStatus(Int, String)
-    case decodingFailed(String)
-
-    var errorDescription: String? {
-        switch self {
-        case .invalidURL: return "URL máy chủ không hợp lệ."
-        case .badStatus(let code, let msg): return msg.isEmpty ? "Lỗi máy chủ HTTP \(code)" : msg
-        case .decodingFailed(let detail): return "Lỗi giải mã dữ liệu: \(detail)"
-        }
-    }
-}
-
 actor APIMemoryCache {
     private struct Entry {
         let data: Data
@@ -54,7 +40,7 @@ actor APIMemoryCache {
         if !forceRefresh, let hit = get(key: key) {
             return hit
         }
-        if !forceRefresh, let existing = inflight[key] {
+        if let existing = inflight[key] {
             return try await existing.value
         }
 
@@ -81,6 +67,12 @@ final class ManiFlixAPI {
     private let session: URLSession
     private let decoder = JSONDecoder()
     private let memoryCache = APIMemoryCache()
+    private let retryWindow = APIRetryWindow()
+
+    nonisolated static func retryAfterSeconds(for error: Error) -> Int? {
+        guard case let APIError.temporarilyUnavailable(_, deadline) = error else { return nil }
+        return max(0, Int(ceil(deadline.timeIntervalSinceNow)))
+    }
     private let requestTimeout: TimeInterval = 20
 
     private init() {
@@ -136,7 +128,7 @@ final class ManiFlixAPI {
         req.httpMethod = method
         req.timeoutInterval = requestTimeout
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("ManiFlix/3.4.3", forHTTPHeaderField: "User-Agent")
+        req.setValue("ManiFlix/3.4.4", forHTTPHeaderField: "User-Agent")
         if forceRefresh {
             req.cachePolicy = .reloadIgnoringLocalCacheData
         }
@@ -150,20 +142,19 @@ final class ManiFlixAPI {
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
 
+        let retry = self.retryWindow
         let capturedSession = self.session
         let capturedReq = req
         let executeFetch: @Sendable () async throws -> Data = {
+            try await retry.check(url)
             let (data, response) = try await capturedSession.data(for: capturedReq)
             guard let http = response as? HTTPURLResponse else {
                 throw APIError.badStatus(0, "Không nhận được phản hồi HTTP")
             }
             guard (200..<300).contains(http.statusCode) else {
-                if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let errText = json["error"] as? String, !errText.isEmpty {
-                    throw APIError.badStatus(http.statusCode, errText)
-                }
-                let msg = String(data: data, encoding: .utf8) ?? "Unknown error"
-                throw APIError.badStatus(http.statusCode, msg)
+                let failure = APIError.responseError(http, data: data)
+                await retry.record(failure, for: url)
+                throw failure
             }
             return data
         }
@@ -185,7 +176,7 @@ final class ManiFlixAPI {
         do {
             return try decoder.decode(T.self, from: data)
         } catch {
-            throw APIError.decodingFailed(error.localizedDescription)
+            throw APIError.decodingFailed
         }
     }
 

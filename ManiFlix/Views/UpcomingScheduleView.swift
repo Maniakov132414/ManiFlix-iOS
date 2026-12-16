@@ -91,7 +91,13 @@ enum UpcomingDateHelper {
         if item.isAvailable {
             return (isEn ? "Available" : "Có bản xem", Color(hex: "#10B981"))
         }
-        if let days = item.daysUntil {
+        // Relative dates from an offline schedule can be several days old.
+        var remaining = item.daysUntil
+        if let raw = item.releaseDate, raw.count == 10, let date = inputFormatter.date(from: raw) {
+            let calendar = Calendar.current
+            remaining = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: date).day
+        }
+        if let days = remaining {
             if days == 0 {
                 return (isEn ? "Today" : "Hôm nay", Color(hex: "#F59E0B"))
             }
@@ -105,7 +111,7 @@ enum UpcomingDateHelper {
         if item.normalizedLifecycle == "updating" {
             return (isEn ? "Updating" : "Chờ cập nhật", Color(hex: "#3B82F6"))
         }
-        if let days = item.daysUntil, days < 0 {
+        if let days = remaining, days < 0 {
             return (isEn ? "In theaters" : "Đã ra rạp", Color.gray)
         }
         return (isEn ? "Upcoming" : "Sắp chiếu", accentColor)
@@ -237,6 +243,59 @@ struct UpcomingPosterCard: View {
     }
 }
 
+private struct ScheduleFailure {
+    let offline: Bool
+    let retryAt: Date?
+
+    init(_ error: Error) {
+        let code = (error as? URLError)?.code
+        offline = code == .notConnectedToInternet || code == .networkConnectionLost || code == .dataNotAllowed
+        retryAt = ManiFlixAPI.retryAfterSeconds(for: error).map { Date().addingTimeInterval(TimeInterval($0)) }
+    }
+
+    var isWaiting: Bool { (retryAt?.timeIntervalSinceNow ?? 0) > 0 }
+}
+
+private struct ScheduleRetryButton: View {
+    let retryAt: Date?
+    let retry: () -> Void
+
+    @ObservedObject private var prefs = AppPreferences.shared
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var now = Date()
+
+    var body: some View {
+        let waiting = (retryAt?.timeIntervalSince(now) ?? 0) > 0
+        Button(action: retry) {
+            if let retryAt, waiting {
+                HStack(spacing: 4) {
+                    Text(prefs.tr("Thử lại sau", "Retry in"))
+                    Text(retryAt, style: .timer).monospacedDigit()
+                }
+            } else {
+                Text(prefs.tr("Thử lại", "Retry"))
+            }
+        }
+        .disabled(waiting)
+        .buttonStyle(.bordered)
+        .tint(prefs.currentAccentColor)
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { now = Date() }
+        }
+        .task(id: retryAt) {
+            guard let retryAt else { return }
+            // The timer text updates itself. Wake only to enable the button.
+            while retryAt.timeIntervalSinceNow > 0 {
+                let delay = min(60, max(0.02, retryAt.timeIntervalSinceNow))
+                do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+                catch { return }
+            }
+            guard !Task.isCancelled else { return }
+            now = Date()
+        }
+    }
+}
+
 struct UpcomingScheduleView: View {
     @ObservedObject private var prefs = AppPreferences.shared
     @ObservedObject private var reminderManager = UpcomingReminderManager.shared
@@ -247,13 +306,16 @@ struct UpcomingScheduleView: View {
     @State private var selectedType: UpcomingTypeFilter = .all
     @State private var sortMode: UpcomingSortMode = .hype
 
-    @State private var upcomingItems: [UpcomingItem] = []
-    @State private var updatingItems: [UpcomingItem] = []
-    @State private var availableItems: [UpcomingItem] = []
-
+    @State private var schedule: UpcomingResponse?
     @State private var isLoading = true
-    @State private var errorMsg: String?
+    @State private var failure: ScheduleFailure?
+    @State private var activeRequest: UUID?
+    @State private var retryID: UUID?
     @State private var selectedItem: UpcomingItem?
+
+    private var upcomingItems: [UpcomingItem] { schedule?.upcoming ?? [] }
+    private var updatingItems: [UpcomingItem] { schedule?.updating ?? [] }
+    private var availableItems: [UpcomingItem] { schedule?.available ?? [] }
 
     private var baseItemsForTab: [UpcomingItem] {
         switch selectedTab {
@@ -321,7 +383,17 @@ struct UpcomingScheduleView: View {
                     tabPillsBar
                     typeAndSortBar
 
-                    if isLoading && upcomingItems.isEmpty && updatingItems.isEmpty && availableItems.isEmpty && selectedTab != .reminded {
+                    let titles = filteredSortedItems
+                    if selectedTab != .reminded, let failure {
+                        if !isLoading {
+                            scheduleError(failure)
+                        } else if schedule != nil {
+                            ProgressView(prefs.tr("Đang cập nhật lịch chiếu…", "Updating schedule…"))
+                                .font(.caption)
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
+                    if isLoading && schedule == nil && selectedTab != .reminded {
                         VStack(spacing: 10) {
                             ProgressView()
                                 .tint(prefs.currentAccentColor)
@@ -331,25 +403,7 @@ struct UpcomingScheduleView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 70)
-                    } else if let err = errorMsg, baseItemsForTab.isEmpty && selectedTab != .reminded {
-                        VStack(spacing: 12) {
-                            Image(systemName: "wifi.slash")
-                                .font(.title2)
-                                .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
-                            Text(err)
-                                .font(.subheadline)
-                                .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
-                                .multilineTextAlignment(.center)
-                            Button(prefs.tr("Thử lại", "Retry")) {
-                                Task { await loadUpcoming(forceRefresh: true) }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(prefs.currentAccentColor)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 60)
-                    } else if filteredSortedItems.isEmpty {
+                    } else if titles.isEmpty && (selectedTab == .reminded || failure == nil || !baseItemsForTab.isEmpty) {
                         VStack(spacing: 10) {
                             Image(systemName: selectedTab == .reminded ? "bell.slash" : "calendar.badge.clock")
                                 .font(.title2)
@@ -372,13 +426,13 @@ struct UpcomingScheduleView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, 28)
                         .padding(.vertical, 64)
-                    } else {
+                    } else if !titles.isEmpty {
                         let cols = Array(
                             repeating: GridItem(.flexible(), spacing: 11),
                             count: ManiFlixTheme.adaptiveGridColumnCount(width: containerWidth)
                         )
                         LazyVGrid(columns: cols, spacing: 16) {
-                            ForEach(filteredSortedItems) { item in
+                            ForEach(titles) { item in
                                 UpcomingPosterCard(item: item) {
                                     Haptics.impact(.light)
                                     selectedItem = item
@@ -397,11 +451,14 @@ struct UpcomingScheduleView: View {
         .navigationTitle(prefs.tr("Phim sắp tới", "Upcoming"))
         .navigationBarTitleDisplayMode(.large)
         .refreshable {
+            guard !isLoading, failure?.isWaiting != true else { return }
             await loadUpcoming(forceRefresh: true)
-            await reminderManager.checkRemindersIfNeeded(force: true)
+            if !Task.isCancelled, failure == nil {
+                await reminderManager.checkRemindersIfNeeded(force: true)
+            }
         }
-        .task {
-            await loadUpcoming(forceRefresh: false)
+        .task(id: retryID) {
+            await loadUpcoming(forceRefresh: retryID != nil)
         }
         .sheet(item: $selectedItem) { item in
             UpcomingDetailSheet(item: item)
@@ -510,24 +567,58 @@ struct UpcomingScheduleView: View {
         }
     }
 
+    private func scheduleError(_ failure: ScheduleFailure) -> some View {
+        let message = failure.offline
+            ? prefs.tr("Mất kết nối mạng.", "You're offline.")
+            : prefs.tr("Chưa thể cập nhật lịch chiếu.", "Can’t update the schedule right now.")
+        return VStack(spacing: 8) {
+            Label(message, systemImage: failure.offline ? "wifi.slash" : "exclamationmark.triangle")
+                .font(.subheadline.weight(.medium))
+            if schedule != nil {
+                Text(prefs.tr("Đang hiển thị lịch đã lưu.", "Showing the saved schedule."))
+                    .font(.footnote)
+            }
+            ScheduleRetryButton(retryAt: failure.retryAt) { retryID = UUID() }
+        }
+        .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+        .padding(.vertical, schedule == nil ? 48 : 4)
+    }
+
+    @MainActor
     private func loadUpcoming(forceRefresh: Bool) async {
+        guard !Task.isCancelled, failure?.isWaiting != true else { return }
+        let requestID = UUID()
+        activeRequest = requestID
         isLoading = true
-        errorMsg = nil
-        defer { isLoading = false }
+        defer {
+            if activeRequest == requestID {
+                activeRequest = nil
+                isLoading = false
+            }
+        }
 
+        let source = prefs.normalizedBaseURL
+        if schedule == nil {
+            let stored = await UpcomingScheduleCache.shared.load(source: source)
+            guard !Task.isCancelled, activeRequest == requestID, source == prefs.normalizedBaseURL else { return }
+            schedule = stored
+        }
         do {
-            let res = try await ManiFlixAPI.shared.fetchUpcoming(forceRefresh: forceRefresh)
-            let upcoming = res.upcoming ?? []
-            let updating = res.updating ?? []
-            let available = res.available ?? []
-
-            upcomingItems = upcoming
-            updatingItems = updating
-            availableItems = available
-
-            reminderManager.syncMetadata(from: upcoming + updating + available)
+            let fresh = try await ManiFlixAPI.shared.fetchUpcoming(forceRefresh: forceRefresh)
+            guard !Task.isCancelled, activeRequest == requestID, source == prefs.normalizedBaseURL else { return }
+            guard fresh.hasUsableSchedule,
+                  await UpcomingScheduleCache.shared.save(fresh, source: source) else { throw URLError(.badServerResponse) }
+            guard !Task.isCancelled, activeRequest == requestID, source == prefs.normalizedBaseURL else { return }
+            schedule = fresh
+            failure = nil
+            reminderManager.syncMetadata(from: (fresh.upcoming ?? []) + (fresh.updating ?? []) + (fresh.available ?? []))
         } catch {
-            errorMsg = error.localizedDescription
+            guard !Task.isCancelled, activeRequest == requestID,
+                  !(error is CancellationError), (error as? URLError)?.code != .cancelled else { return }
+            failure = ScheduleFailure(error)
         }
     }
 }
@@ -554,7 +645,8 @@ struct UpcomingDetailSheet: View {
 
     @State private var detailItem: UpcomingItem?
     @State private var isLoadingDetail = true
-    @State private var detailFailed = false
+    @State private var detailFailure: ScheduleFailure?
+    @State private var detailRetry = 0
     @State private var destination: Destination?
 
     private var activeItem: UpcomingItem {
@@ -598,8 +690,8 @@ struct UpcomingDetailSheet: View {
                     .accessibilityLabel(prefs.tr("Đóng", "Close"))
                 }
             }
-            .task(id: item.id) {
-                await refreshDetail()
+            .task(id: "\(item.id):\(detailRetry)") {
+                await refreshDetail(forceRefresh: detailRetry > 0)
             }
             .sheet(item: $destination) { destination in
                 switch destination {
@@ -821,15 +913,13 @@ struct UpcomingDetailSheet: View {
             }
 
             if video == nil && externalURL == nil && !isLoadingDetail {
-                Text(detailFailed
+                Text(detailFailure != nil
                     ? prefs.tr("Không tải được thông tin trailer.", "Couldn’t load trailer information.")
                     : prefs.tr("Chưa tìm thấy trailer có thể phát.", "No playable trailer found."))
                     .font(.footnote)
                     .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
-                if detailFailed {
-                    Button(prefs.tr("Thử lại", "Retry")) {
-                        Task { await refreshDetail(forceRefresh: true) }
-                    }
+                if let detailFailure {
+                    ScheduleRetryButton(retryAt: detailFailure.retryAt) { detailRetry += 1 }
                 }
                 if let url = trailerSearchURL {
                     Link(prefs.tr("Tìm trailer trên YouTube", "Search YouTube for a trailer"), destination: url)
@@ -918,19 +1008,26 @@ struct UpcomingDetailSheet: View {
         .padding(.horizontal, 16)
     }
 
-    private func refreshDetail(forceRefresh: Bool = false) async {
-        isLoadingDetail = true
-        detailFailed = false
-        defer { isLoadingDetail = false }
-
-        let response = try? await ManiFlixAPI.shared.fetchUpcomingDetail(id: item.id, forceRefresh: forceRefresh)
+    @MainActor
+    private func refreshDetail(forceRefresh: Bool) async {
         guard !Task.isCancelled else { return }
-        guard let fresh = response?.item, fresh.id == item.id else {
-            detailFailed = true
-            return
+        if detailItem?.id != item.id { detailItem = nil }
+        isLoadingDetail = true
+        defer { if !Task.isCancelled { isLoadingDetail = false } }
+        do {
+            let response = try await ManiFlixAPI.shared.fetchUpcomingDetail(id: item.id, forceRefresh: forceRefresh)
+            guard !Task.isCancelled else { return }
+            guard response.ok != false, let fresh = response.item, fresh.id == item.id else {
+                throw URLError(.badServerResponse)
+            }
+            detailFailure = nil
+            detailItem = fresh
+            reminderManager.syncMetadata(from: [fresh])
+        } catch {
+            guard !Task.isCancelled, !(error is CancellationError),
+                  (error as? URLError)?.code != .cancelled else { return }
+            detailFailure = ScheduleFailure(error)
         }
-        detailItem = fresh
-        reminderManager.syncMetadata(from: [fresh])
     }
 }
 

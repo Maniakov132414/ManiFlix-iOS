@@ -665,8 +665,7 @@ struct DiscoverView: View {
             if selectedCategory == .all {
                 async let catalogTask: Void = loadAll(forceRefresh: true)
                 async let seasonalTask: Void = seasonal.syncIfNeeded(force: true)
-                async let upcomingTask: Void = loadUpcomingHighlights(forceRefresh: true)
-                _ = await (catalogTask, seasonalTask, upcomingTask)
+                _ = await (catalogTask, seasonalTask)
             } else {
                 await loadCategoryFeed(for: selectedCategory, reset: true)
             }
@@ -987,14 +986,24 @@ struct DiscoverView: View {
     }
 
     private func loadUpcomingHighlights(forceRefresh: Bool = false) async {
-        guard let res = try? await ManiFlixAPI.shared.fetchUpcoming(forceRefresh: forceRefresh) else {
-            return
+        let source = prefs.normalizedBaseURL
+        if upcomingHighlights.isEmpty, let saved = await UpcomingScheduleCache.shared.load(source: source),
+           !Task.isCancelled, source == prefs.normalizedBaseURL {
+            applyUpcomingHighlights(saved)
         }
+        guard !Task.isCancelled, source == prefs.normalizedBaseURL,
+              let res = try? await ManiFlixAPI.shared.fetchUpcoming(forceRefresh: forceRefresh),
+              !Task.isCancelled, source == prefs.normalizedBaseURL, res.hasUsableSchedule else { return }
+        guard await UpcomingScheduleCache.shared.save(res, source: source),
+              !Task.isCancelled, source == prefs.normalizedBaseURL else { return }
+        UpcomingReminderManager.shared.syncMetadata(from: (res.upcoming ?? []) + (res.updating ?? []) + (res.available ?? []))
+        applyUpcomingHighlights(res)
+    }
+
+    private func applyUpcomingHighlights(_ res: UpcomingResponse) {
         let upcoming = res.upcoming ?? []
         let updating = res.updating ?? []
         let available = res.available ?? []
-        let combined = upcoming + updating + available
-        UpcomingReminderManager.shared.syncMetadata(from: combined)
         let prioritized = (upcoming + updating + Array(available.prefix(4)))
             .sorted { lhs, rhs in
                 let lp = lhs.pinned == true
@@ -1144,12 +1153,15 @@ struct DiscoverView: View {
     }
 
     private func loadAll(forceRefresh: Bool = false) async {
+        async let highlights: Void = loadUpcomingHighlights(forceRefresh: forceRefresh)
+        await loadCatalog(forceRefresh: forceRefresh)
+        _ = await highlights
+    }
+
+    private func loadCatalog(forceRefresh: Bool) async {
         isLoading = true
         defer { isLoading = false }
         errorMsg = nil
-        Task {
-            await loadUpcomingHighlights(forceRefresh: forceRefresh)
-        }
         let source = prefs.normalizedBaseURL
         if heroMovies.isEmpty, let cached = await DiscoverCatalogCache.shared.load(source: source), !Task.isCancelled {
             applyCatalog(cached)
