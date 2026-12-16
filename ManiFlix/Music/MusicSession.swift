@@ -58,6 +58,8 @@ final class MusicSession: ObservableObject {
         start(queue[i + delta])
     }
 
+    func pause() { player.pause() }
+
     func toggle() {
         guard let track = current else { return }
         if failed || finished {

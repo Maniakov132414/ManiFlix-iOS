@@ -10,13 +10,16 @@ final class MusicLiveLyrics {
     static let shared = MusicLiveLyrics()
     private init() {}
 
+    private static let hasWidget: Bool = {
+        guard let plugins = Bundle.main.builtInPlugInsURL,
+              let names = try? FileManager.default.contentsOfDirectory(atPath: plugins.path) else { return false }
+        return names.contains("ManiFlixWidgets.appex")
+    }()
+
     var isAvailable: Bool {
         #if !LEGACY_UI_DEFAULT && canImport(ActivityKit)
         if #available(iOS 17.0, *) {
-            let plugins = Bundle.main.builtInPlugInsURL
-            guard let plugins,
-                  let names = try? FileManager.default.contentsOfDirectory(atPath: plugins.path),
-                  names.contains(where: { $0.hasSuffix(".appex") }) else { return false }
+            guard Self.hasWidget else { return false }
             return ActivityAuthorizationInfo().areActivitiesEnabled
         }
         #endif

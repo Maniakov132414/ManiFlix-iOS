@@ -140,7 +140,7 @@ final class PlayerEngine: NSObject, ObservableObject {
     private var latestLiveFrameImage: UIImage?
     private var lastLiveFramePushAt: CFTimeInterval = 0
     private lazy var liveFrameCIContext = CIContext(options: [.useSoftwareRenderer: false])
-    private var remoteCommandsConfigured = false
+    private var remoteBindings: [(MPRemoteCommand, Any)] = []
     private var usingCleanSource = true
     private var didFailoverThisEpisode = false
     private var triedServerIndices: Set<Int> = []
@@ -420,7 +420,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         lastLiveFramePushAt = 0
         let asset = AVURLAsset(url: url, options: [
             "AVURLAssetHTTPHeaderFieldsKey": [
-                "User-Agent": "ManiFlix/3.4.4 (iPhone; iOS 18.0)"
+                "User-Agent": "ManiFlix/3.5.0 (iPhone; iOS 18.0)"
             ]
         ])
         let item = AVPlayerItem(asset: asset)
@@ -848,12 +848,14 @@ final class PlayerEngine: NSObject, ObservableObject {
     }
 
     private func configureRemoteCommands() {
-        guard !remoteCommandsConfigured else { return }
-        remoteCommandsConfigured = true
+        guard remoteBindings.isEmpty else { return }
+        func bind(_ command: MPRemoteCommand, _ handler: @escaping (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus) {
+            remoteBindings.append((command, command.addTarget(handler: handler)))
+        }
         let center = MPRemoteCommandCenter.shared()
 
         center.playCommand.isEnabled = true
-        center.playCommand.addTarget { [weak self] _ in
+        bind(center.playCommand) { [weak self] _ in
             Task { @MainActor in
                 guard let self = self, !self.isPlaying else { return }
                 self.togglePlayPause()
@@ -862,7 +864,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         }
 
         center.pauseCommand.isEnabled = true
-        center.pauseCommand.addTarget { [weak self] _ in
+        bind(center.pauseCommand) { [weak self] _ in
             Task { @MainActor in
                 guard let self = self, self.isPlaying else { return }
                 self.togglePlayPause()
@@ -871,14 +873,14 @@ final class PlayerEngine: NSObject, ObservableObject {
         }
 
         center.togglePlayPauseCommand.isEnabled = true
-        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+        bind(center.togglePlayPauseCommand) { [weak self] _ in
             Task { @MainActor in self?.togglePlayPause() }
             return .success
         }
 
         center.skipForwardCommand.isEnabled = true
         center.skipForwardCommand.preferredIntervals = [NSNumber(value: AppPreferences.shared.doubleTapSeekSeconds)]
-        center.skipForwardCommand.addTarget { [weak self] _ in
+        bind(center.skipForwardCommand) { [weak self] _ in
             Task { @MainActor in
                 self?.seekRelative(Double(AppPreferences.shared.doubleTapSeekSeconds))
             }
@@ -887,7 +889,7 @@ final class PlayerEngine: NSObject, ObservableObject {
 
         center.skipBackwardCommand.isEnabled = true
         center.skipBackwardCommand.preferredIntervals = [NSNumber(value: AppPreferences.shared.doubleTapSeekSeconds)]
-        center.skipBackwardCommand.addTarget { [weak self] _ in
+        bind(center.skipBackwardCommand) { [weak self] _ in
             Task { @MainActor in
                 self?.seekRelative(-Double(AppPreferences.shared.doubleTapSeekSeconds))
             }
@@ -895,7 +897,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         }
 
         center.changePlaybackPositionCommand.isEnabled = true
-        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+        bind(center.changePlaybackPositionCommand) { [weak self] event in
             guard let posEvent = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             Task { @MainActor in
                 self?.seek(to: posEvent.positionTime)
@@ -1138,6 +1140,8 @@ final class PlayerEngine: NSObject, ObservableObject {
     }
 
     func shutdown() {
+        for (command, target) in remoteBindings { command.removeTarget(target) }
+        remoteBindings.removeAll()
         let epName = currentEpisode?.name ?? "Tập \(episodeIndex + 1)"
         let cur = currentTime
         let dur = duration

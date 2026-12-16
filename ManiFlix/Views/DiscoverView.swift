@@ -628,6 +628,16 @@ struct DiscoverView: View {
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 HStack(spacing: 4) {
+                    NavigationLink(destination: ManiFlixMusicView()) {
+                        Image(systemName: "music.note.list")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundColor(ManiFlixTheme.primaryText(colorScheme))
+                            .frame(width: 34, height: 34)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(prefs.tr("Nghe nhạc", "Music"))
+
                     NavigationLink(destination: UpcomingScheduleView()) {
                         Image(systemName: "calendar.badge.clock")
                             .font(.system(size: 17, weight: .medium))

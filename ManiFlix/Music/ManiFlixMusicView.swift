@@ -14,6 +14,9 @@ struct ManiFlixMusicView: View {
     @State private var results: [AudiusTrack] = []
     @State private var busy = true
     @State private var problem: String?
+    @State private var confirmMovieStop = false
+    @State private var selectedSong: AudiusTrack?
+    @Environment(\.scenePhase) private var phase
 
     private var tracks: [AudiusTrack] {
         switch shelf {
@@ -58,6 +61,9 @@ struct ManiFlixMusicView: View {
                         .foregroundColor(ManiFlixTheme.secondaryText(scheme))
                         .padding(.vertical)
                 } else {
+                    if shelf == .browse && term.isEmpty, let top = tracks.first {
+                        featured(top)
+                    }
                     ForEach(tracks) { track in row(track) }
                 }
                 credits
@@ -74,7 +80,19 @@ struct ManiFlixMusicView: View {
         .foregroundColor(ManiFlixTheme.primaryText(scheme))
         .background(ManiFlixTheme.background(scheme: scheme).ignoresSafeArea())
         .tint(prefs.currentAccentColor)
-        .navigationTitle("ManiFlix Music")
+        .navigationTitle(prefs.tr("Nghe nhạc", "Music"))
+        .onChange(of: phase) { next in
+            if next == .background && !prefs.lockScreenBackgroundPlayback { music.pause() }
+        }
+        .alert(prefs.tr("Dừng phim để nghe nhạc?", "Stop the movie to play music?"), isPresented: $confirmMovieStop) {
+            Button(prefs.tr("Nghe nhạc", "Play music")) {
+                guard let track = selectedSong else { return }
+                AppState.shared.stopPlaybackCompletely()
+                music.select(track, from: tracks)
+                selectedSong = nil
+            }
+            Button(prefs.tr("Hủy", "Cancel"), role: .cancel) { selectedSong = nil }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: prefs.tr("Bài hát hoặc nghệ sĩ", "Track or artist"))
         .onSubmit(of: .search) { submit(query) }
@@ -90,6 +108,41 @@ struct ManiFlixMusicView: View {
             problem = nil
             shelf = .browse
         }
+    }
+
+    private func playSelection(_ track: AudiusTrack) {
+        if AppState.shared.activeEngine != nil {
+            selectedSong = track
+            confirmMovieStop = true
+        } else {
+            music.select(track, from: tracks)
+        }
+    }
+
+    private func featured(_ track: AudiusTrack) -> some View {
+        let playing = music.current?.id == track.id && (music.playing || music.waiting)
+        return HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 7) {
+                Text(prefs.tr("NỔI BẬT", "FEATURED")).font(.caption2.bold()).tracking(1)
+                Text(track.title).font(.title3.bold()).lineLimit(3)
+                Text(track.artist).font(.subheadline).foregroundColor(.white.opacity(0.84)).lineLimit(2)
+                Button {
+                    playSelection(track)
+                } label: {
+                    Label(playing ? prefs.tr("Tạm dừng", "Pause") : prefs.tr("Phát", "Play"),
+                          systemImage: playing ? "pause.fill" : "play.fill").font(.callout.bold())
+                }
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                .padding(.top, 5)
+            }
+            Spacer(minLength: 0)
+            MusicArtwork(url: track.cover, size: 100)
+        }
+        .padding(18).foregroundColor(.white)
+        .background(LinearGradient(colors: [prefs.currentAccentColor.opacity(0.39), Color.black.opacity(0.25)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+        .background(Color(white: 0.09))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private func submit(_ raw: String) {
@@ -125,7 +178,7 @@ struct ManiFlixMusicView: View {
         let queued = music.queue.contains { $0.id == track.id }
         return HStack(spacing: 4) {
             Button {
-                music.select(track, from: tracks)
+                playSelection(track)
             } label: {
                 HStack(spacing: 12) {
                     MusicArtwork(url: track.cover)
@@ -166,8 +219,8 @@ struct ManiFlixMusicView: View {
         VStack(alignment: .leading, spacing: 12) {
             Divider()
             Text(prefs.tr(
-                "Yêu thích và hàng đợi sẽ được xóa khi rời Music. Từ khóa tìm kiếm được gửi đến Audius.",
-                "Favorites and queue clear when you leave Music. Searches are sent to Audius."
+                "Yêu thích và hàng đợi chỉ lưu trong phiên nghe. Audius nhận từ khóa tìm kiếm. Khi phát nhạc, ứng dụng gửi tên bài, nghệ sĩ và thời lượng đến LRCLIB để tìm lời.",
+                "Favorites and queue last for this session. Searches go to Audius. During playback, the track title, artist and duration go to LRCLIB to find lyrics."
             ))
             Link(prefs.tr("Điều khoản API Audius", "Audius API Terms"), destination: URL(string: "https://audius.co/documents/ApiTerms.pdf")!)
             Link(prefs.tr("Quyền riêng tư Audius", "Audius Privacy Policy"), destination: URL(string: "https://audius.co/legal/privacy-policy")!)
@@ -181,6 +234,7 @@ struct ManiFlixMusicView: View {
 
 private struct MusicArtwork: View {
     let url: URL?
+    var size: CGFloat = 52
     @State private var image: UIImage?
     var body: some View {
         ZStack {
@@ -191,7 +245,7 @@ private struct MusicArtwork: View {
                 Image(systemName: "music.note")
             }
         }
-        .frame(width: 52, height: 52)
+        .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         .accessibilityHidden(true)
         .task(id: url) {

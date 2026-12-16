@@ -33,7 +33,11 @@ jobs:
           xcodebuild -version
           swift --version
           if ! command -v xcodegen >/dev/null 2>&1; then
-            brew install xcodegen
+            curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+            echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+            unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+            export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
+            echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
           fi
           xcodegen --version
 
@@ -57,12 +61,12 @@ jobs:
           import plistlib
           app_pl = plistlib.loads(open('ManiFlix/Info.plist', 'rb').read())
           wid_pl = plistlib.loads(open('ManiFlixWidgets/Info.plist', 'rb').read())
-          assert app_pl.get('CFBundleShortVersionString') == '3.4.4', app_pl
-          assert app_pl.get('CFBundleVersion') == '344', app_pl
+          assert app_pl.get('CFBundleShortVersionString') == '3.5.0', app_pl
+          assert app_pl.get('CFBundleVersion') == '350', app_pl
           assert app_pl.get('LSRequiresIPhoneOS') is True, app_pl
           assert app_pl.get('UIRequiresFullScreen') is False, app_pl
-          assert wid_pl.get('CFBundleShortVersionString') == '3.4.4', wid_pl
-          assert wid_pl.get('CFBundleVersion') == '344', wid_pl
+          assert wid_pl.get('CFBundleShortVersionString') == '3.5.0', wid_pl
+          assert wid_pl.get('CFBundleVersion') == '350', wid_pl
           assert wid_pl.get('NSExtension', {}).get('NSExtensionPointIdentifier') == 'com.apple.widgetkit-extension', wid_pl
           print('Info.plist integrity verified before archive!')
           "
@@ -82,8 +86,8 @@ jobs:
             -archivePath /tmp/ManiFlix-Modern-NoPlug.xcarchive \
             IPHONEOS_DEPLOYMENT_TARGET=17.0 \
             APP_BUNDLE_ID=bond.maniakov.maniflix \
-            MARKETING_VERSION=3.4.4 \
-            CURRENT_PROJECT_VERSION=344 \
+            MARKETING_VERSION=3.5.0 \
+            CURRENT_PROJECT_VERSION=350 \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
@@ -107,8 +111,8 @@ jobs:
             -archivePath /tmp/ManiFlix-Modern-Full.xcarchive \
             IPHONEOS_DEPLOYMENT_TARGET=17.0 \
             APP_BUNDLE_ID=bond.maniakov.maniflix.full \
-            MARKETING_VERSION=3.4.4 \
-            CURRENT_PROJECT_VERSION=344 \
+            MARKETING_VERSION=3.5.0 \
+            CURRENT_PROJECT_VERSION=350 \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
@@ -135,8 +139,8 @@ jobs:
             IPHONEOS_DEPLOYMENT_TARGET=15.0 \
             SWIFT_ACTIVE_COMPILATION_CONDITIONS="RELEASE LEGACY_UI_DEFAULT" \
             APP_BUNDLE_ID=bond.maniakov.maniflix.legacy \
-            MARKETING_VERSION=3.4.4 \
-            CURRENT_PROJECT_VERSION=344 \
+            MARKETING_VERSION=3.5.0 \
+            CURRENT_PROJECT_VERSION=350 \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
@@ -160,8 +164,8 @@ jobs:
             IPHONEOS_DEPLOYMENT_TARGET=15.0 \
             SWIFT_ACTIVE_COMPILATION_CONDITIONS="RELEASE LEGACY_UI_DEFAULT" \
             APP_BUNDLE_ID=bond.maniakov.maniflix.legacy.full \
-            MARKETING_VERSION=3.4.4 \
-            CURRENT_PROJECT_VERSION=344 \
+            MARKETING_VERSION=3.5.0 \
+            CURRENT_PROJECT_VERSION=350 \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
@@ -188,8 +192,8 @@ jobs:
                   names = zf.namelist()
                   assert not any("_CodeSignature" in n for n in names), f"{name}: found stale _CodeSignature"
                   pl = plistlib.loads(zf.read("Payload/ManiFlix.app/Info.plist"))
-                  assert pl.get("CFBundleShortVersionString") == "3.4.4", f"{name}: wrong version {pl.get('CFBundleShortVersionString')}"
-                  assert pl.get("CFBundleVersion") == "344", f"{name}: wrong build {pl.get('CFBundleVersion')}"
+                  assert pl.get("CFBundleShortVersionString") == "3.5.0", f"{name}: wrong version {pl.get('CFBundleShortVersionString')}"
+                  assert pl.get("CFBundleVersion") == "350", f"{name}: wrong build {pl.get('CFBundleVersion')}"
                   assert pl.get("LSRequiresIPhoneOS") is True, f"{name}: missing LSRequiresIPhoneOS"
                   assert pl.get("UIRequiresFullScreen") is False, f"{name}: missing UIRequiresFullScreen=False"
                   assert "UILaunchScreen" in pl, f"{name}: missing UILaunchScreen"
@@ -208,8 +212,8 @@ jobs:
                       assert not any("/PlugIns/" in n for n in names), f"{name}: unexpected PlugIns"
                   else:
                       wpl = plistlib.loads(zf.read("Payload/ManiFlix.app/PlugIns/ManiFlixWidgets.appex/Info.plist"))
-                      assert wpl.get("CFBundleShortVersionString") == "3.4.4", f"{name}: wrong widget version"
-                      assert wpl.get("CFBundleVersion") == "344", f"{name}: wrong widget build"
+                      assert wpl.get("CFBundleShortVersionString") == "3.5.0", f"{name}: wrong widget version"
+                      assert wpl.get("CFBundleVersion") == "350", f"{name}: wrong widget build"
                       assert wpl.get("NSExtension", {}).get("NSExtensionPointIdentifier") == "com.apple.widgetkit-extension", f"{name}: widget missing NSExtension"
 
                   print(f"OK {name}: bid={pl.get('CFBundleIdentifier')} ver={pl.get('CFBundleShortVersionString')} ({pl.get('CFBundleVersion')}) minOS={pl.get('MinimumOSVersion')} altIcons={len(alt_icons)} size={os.path.getsize(path)}")
@@ -222,16 +226,17 @@ jobs:
           path: dist/*.ipa
           retention-days: 30
 
-      - name: Publish GitHub Release v3.4.4
+      - name: Publish GitHub Release v3.5.0
         if: github.ref_name == 'main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.4.4
-          name: ManiFlix 3.4.4
+          tag_name: v3.5.0
+          name: ManiFlix 3.5.0
           body: |
-            ## ManiFlix 3.4.4 (Build 344)
-            - Mục Sắp chiếu giữ lịch đã tải khi máy chủ gặp sự cố, kể cả sau khi mở lại ứng dụng.
-            - Hiển thị thông báo ngắn và thời gian chờ thử lại khi máy chủ yêu cầu. Phân biệt lỗi máy chủ với mất mạng.
+            ## ManiFlix 3.5.0 (Build 350)
+            - Mở Nhạc từ Trang chủ hoặc Tìm kiếm để nghe nhạc trên Audius, tìm bài, thêm vào hàng đợi và lưu yêu thích trong phiên.
+            - Tự tìm lời đồng bộ theo bản thu. Chạm một dòng để tua. Bản iOS 17 Full hỗ trợ hiện lời trên màn hình khóa qua Hoạt động trực tiếp khi người nghe chọn bật từng bài.
+            - Các bản NoPlug vẫn có trình phát và lời bài hát trong ứng dụng.
             - [Kho ứng dụng ManiFlix](https://phim.maniakov.bond/repo.json)
           files: dist/*.ipa
           overwrite_files: true

@@ -7,6 +7,8 @@ struct MusicLyricsButton: View {
     @State private var presented = false
     @State private var lines: [LRCLine] = []
     @State private var live = false
+    @State private var previousLine: String?
+    @State private var previousPlaying = false
     @State private var errorMessage: String?
     @State private var loading = false
     @State private var lookupFailed = false
@@ -115,11 +117,16 @@ struct MusicLyricsButton: View {
     private func updateLive(time: Double, playing: Bool) {
         guard live, let id = music.current?.id else { return }
         guard !music.failed, music.duration == 0 || time < music.duration else { stopLive(); return }
+        let line = activeText(at: time)
+        guard previousLine != line || previousPlaying != playing else { return }
+        previousLine = line
+        previousPlaying = playing
         guard liveLyrics.isActive(trackID: id) else { live = false; return }
-        liveLyrics.update(trackID: id, userLyrics: activeText(at: time), isPlaying: playing)
+        liveLyrics.update(trackID: id, userLyrics: line, isPlaying: playing)
     }
 
     private func stopLive() {
+        previousLine = nil
         if live { liveLyrics.end() }
         live = false
     }
