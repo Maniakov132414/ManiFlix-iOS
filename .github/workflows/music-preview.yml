@@ -13,13 +13,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Use the release Xcode SDK
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)
+          echo "DEVELOPER_DIR=$XCODE_APP/Contents/Developer" >> "$GITHUB_ENV"
+
       - name: Check music and lyric behavior
         if: github.ref_name == 'preview/music'
         run: |
           T="$RUNNER_TEMP/MusicChecks"
           mkdir -p "$T/Sources/ManiFlix" "$T/Tests/ManiFlixTests"
-          cp ManiFlix/Music/{AudiusCatalog,LRCParser}.swift "$T/Sources/ManiFlix/"
-          cp Tests/{AudiusCatalog,LRCParser}Tests.swift "$T/Tests/ManiFlixTests/"
+          cp ManiFlix/Music/{AudiusCatalog,LRCParser,TimedLyricsService}.swift "$T/Sources/ManiFlix/"
+          cp Tests/{AudiusCatalog,LRCParser,TimedLyricsService}Tests.swift "$T/Tests/ManiFlixTests/"
           cd "$T"
           cat > Package.swift <<'SWIFT'
           // swift-tools-version: 5.9

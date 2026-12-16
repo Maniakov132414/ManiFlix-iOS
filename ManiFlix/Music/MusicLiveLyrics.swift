@@ -13,6 +13,10 @@ final class MusicLiveLyrics {
     var isAvailable: Bool {
         #if !LEGACY_UI_DEFAULT && canImport(ActivityKit)
         if #available(iOS 17.0, *) {
+            let plugins = Bundle.main.builtInPlugInsURL
+            guard let plugins,
+                  let names = try? FileManager.default.contentsOfDirectory(atPath: plugins.path),
+                  names.contains(where: { $0.hasSuffix(".appex") }) else { return false }
             return ActivityAuthorizationInfo().areActivitiesEnabled
         }
         #endif

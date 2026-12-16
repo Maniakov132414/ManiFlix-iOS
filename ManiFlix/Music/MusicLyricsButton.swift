@@ -1,26 +1,27 @@
-import Combine
 import SwiftUI
-import UniformTypeIdentifiers
+import Combine
 
 @MainActor
 struct MusicLyricsButton: View {
     @ObservedObject var music: MusicSession
     @State private var presented = false
-    @State private var choosingFile = false
-    @State private var importingFor: String?
     @State private var lines: [LRCLine] = []
-    @State private var revision = UUID()
     @State private var live = false
     @State private var errorMessage: String?
-
+    @State private var loading = false
+    @State private var lookupFailed = false
+    @State private var retry = 0
+    @State private var songID: String?
     private var english: Bool { AppPreferences.shared.uiLanguage == "en" }
     private var label: String { english ? "Lyrics" : "Lời bài hát" }
     private var liveLyrics: MusicLiveLyrics { MusicLiveLyrics.shared }
-    private var canStartLive: Bool {
-        !music.failed && (music.duration == 0 || music.elapsed < music.duration)
+    private var canStartLive: Bool { !music.failed && music.elapsed < music.duration }
+    private var activeID: String? {
+        guard music.duration > 0, !music.failed else { return nil }
+        return music.current?.id
     }
     private func activeText(at time: Double) -> String {
-        guard let i = LRCParser.activeIndex(in: lines, at: time) else { return "" }
+        guard songID == music.current?.id, let i = LRCParser.activeIndex(in: lines, at: time) else { return "" }
         return lines[i].text
     }
 
@@ -32,39 +33,43 @@ struct MusicLyricsButton: View {
         .disabled(music.current == nil)
         .accessibilityLabel(Text(label))
         .sheet(isPresented: $presented) { sheet }
-        .onChange(of: music.current?.id) { _ in
+        .task(id: "\(activeID ?? ""):\(retry)") {
             stopLive()
-            lines = []
-            revision = UUID()
             errorMessage = nil
-            importingFor = nil
-            if music.current == nil { presented = false }
+            lookupFailed = false
+            lines = []
+            songID = nil
+            loading = false
+            guard let id = activeID, let track = music.current,
+                  let query = TimedLyricsService.Query(artist: track.artist, title: track.title, duration: music.duration) else { return }
+            loading = true
+            do {
+                try await Task.sleep(nanoseconds: 550_000_000)
+                let result = try await TimedLyricsService.shared.lookup(query)
+                guard !Task.isCancelled, activeID == id else { return }
+                lines = result
+                songID = id
+            } catch {
+                guard !Task.isCancelled, activeID == id else { return }
+                lookupFailed = true
+            }
+            loading = false
         }
-        // Playback publishes even when the locked display isn't redrawing SwiftUI.
         .onReceive(music.$elapsed.combineLatest(music.$playing)) { values in
             updateLive(time: values.0, playing: values.1)
         }
-        .onChange(of: music.failed) { failed in if failed { stopLive() } }
+        .onChange(of: music.current?.id) { id in
+            if id == nil { presented = false }
+        }
     }
 
     private var sheet: some View {
         NavigationView {
             VStack(spacing: 12) {
-                if let title = music.current?.title {
-                    Text(verbatim: title).font(.headline).lineLimit(2)
-                }
-                if lines.isEmpty {
-                    Spacer()
-                    Image(systemName: "doc.text").font(.largeTitle).foregroundColor(.accentColor)
-                    Text(english
-                         ? "Choose a timed .lrc file for this track. Lyrics stay on this device until the track changes."
-                         : "Chọn tệp .lrc có mốc thời gian cho bài này. Lời chỉ được giữ trên thiết bị đến khi đổi bài.")
-                        .multilineTextAlignment(.center).foregroundColor(.secondary)
-                        .padding(.horizontal, 24)
-                    Spacer()
-                } else {
+                if let title = music.current?.title { Text(verbatim: title).font(.headline).lineLimit(2) }
+                if !lines.isEmpty && songID == activeID {
                     SyncedLyricsView(lines: lines, currentTime: music.elapsed, onSeek: { music.seek(to: $0) })
-                        .id(revision)
+                        .id(songID)
                         .environment(\.locale, Locale(identifier: english ? "en" : "vi"))
                     if liveLyrics.isAvailable {
                         Toggle(english ? "Show on Lock Screen" : "Hiện trên màn hình khóa",
@@ -72,60 +77,30 @@ struct MusicLyricsButton: View {
                         .disabled(!canStartLive && !live)
                         .padding(.horizontal)
                     }
+                } else {
+                    Spacer()
+                    if loading || (music.duration == 0 && !music.failed) {
+                        ProgressView(english ? "Looking for lyrics…" : "Đang tìm lời bài hát…")
+                    } else if lookupFailed {
+                        Text(english ? "Can’t load lyrics right now." : "Chưa tải được lời bài hát.")
+                        Button(english ? "Retry" : "Thử lại") { retry += 1 }.buttonStyle(.bordered)
+                    } else {
+                        Text(english ? "No synced lyrics for this recording." : "Chưa có lời đồng bộ cho bản thu này.")
+                            .multilineTextAlignment(.center).foregroundColor(.secondary)
+                    }
+                    Spacer()
                 }
-                if let error = errorMessage {
-                    Text(verbatim: error).font(.callout).foregroundColor(.red).padding(.horizontal)
-                }
-                Button(action: {
-                    importingFor = music.current?.id
-                    choosingFile = true
-                }) {
-                    Label(english ? "Choose .lrc file" : "Chọn tệp .lrc", systemImage: "folder")
-                }
-                .buttonStyle(.bordered)
-                .padding(.bottom)
+                if let errorMessage { Text(verbatim: errorMessage).font(.callout).foregroundColor(.red) }
+                Link("LRCLIB", destination: URL(string: "https://lrclib.net")!).font(.caption)
             }
-            .padding(.top, 8)
+            .padding(.bottom, 8)
             .navigationTitle(label)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(english ? "Done" : "Xong") { presented = false }
-                }
-            }
-            .fileImporter(isPresented: $choosingFile,
-                          allowedContentTypes: [UTType(filenameExtension: "lrc") ?? .data, .plainText],
-                          onCompletion: importFile)
+            .toolbar { ToolbarItem(placement: .confirmationAction) {
+                Button(english ? "Done" : "Xong") { presented = false }
+            } }
         }
         .navigationViewStyle(.stack)
-    }
-
-    private func importFile(_ result: Result<URL, Error>) {
-        guard let trackID = importingFor, trackID == music.current?.id else { return }
-        let token = UUID()
-        revision = token
-        errorMessage = nil
-        Task {
-            do {
-                let url = try result.get()
-                let parsed = try await Task.detached(priority: .userInitiated) {
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    let file = try FileHandle(forReadingFrom: url)
-                    defer { try? file.close() }
-                    return try LRCParser.parse(data: file.read(upToCount: LRCParser.byteLimit + 1) ?? Data())
-                }.value
-                guard revision == token, music.current?.id == trackID else { return }
-                stopLive()
-                lines = parsed
-                revision = UUID()
-            } catch {
-                guard revision == token, music.current?.id == trackID else { return }
-                errorMessage = english
-                    ? "Could not open lyrics. Choose a timed UTF-8 or UTF-16 LRC file up to 1 MB."
-                    : "Không đọc được lời. Chọn tệp LRC có mốc thời gian, mã hóa UTF-8 hoặc UTF-16, tối đa 1 MB."
-            }
-        }
     }
 
     private func setLive(_ enabled: Bool) {
