@@ -1,3 +1,4 @@
+import AVFoundation
 import Combine
 import WebKit
 import SwiftUI
@@ -9,23 +10,23 @@ final class MusicSession: NSObject, ObservableObject, WKNavigationDelegate {
     @Published private(set) var current: AppleTrack?
     enum Mode: String { case song, mv }
     @Published private(set) var mode = Mode.song
-    @Published private(set) var requestedMode = Mode.song
+    enum AudioState { case empty, loading, ready, failed }
+    @Published private(set) var audioState = AudioState.empty
     @Published private(set) var resolving = false
+    @Published private(set) var switching = false
     @Published private(set) var videoID: String?
-    private var sources: [String: [Mode: String]] = [:]
-    private var pageReady = false
+    @Published private(set) var songID: String?
+    @Published private(set) var player: WKWebView?
+    private var request: Task<Void, Never>?
     private var navigation: WKNavigation?
-
-    private(set) lazy var player: WKWebView = {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        config.allowsInlineMediaPlayback = true
-        config.mediaTypesRequiringUserActionForPlayback = []
-        config.allowsPictureInPictureMediaPlayback = false
-        let web = WKWebView(frame: .zero, configuration: config)
-        web.navigationDelegate = self
-        return web
-    }()
+    private let audio = AVPlayer()
+    private var audioStatus: AnyCancellable?
+    private var audioFailure: AnyCancellable?
+    private var localFile: URL?
+    private var scopedFile: URL?
+    private var remoteAudio: URL?
+    private var seconds: TimeInterval = 0
+    private var resume = true
 
     private var index: Int? { queue.firstIndex { $0.id == current?.id } }
     var canGoBack: Bool { (index ?? 0) > 0 }
@@ -60,81 +61,233 @@ final class MusicSession: NSObject, ObservableObject, WKNavigationDelegate {
     }
 
     private func start(_ track: AppleTrack) {
-        pause()
-        pageReady = false
-        mode = .song
-        requestedMode = .song
+        clearPlayback()
         current = track
-        videoID = sources[track.id]?[mode]
-        resolving = videoID == nil
-        // YouTube identifies a native embed by the installed bundle identifier.
-        let appID = Bundle.main.bundleIdentifier?.lowercased() ?? "bond.maniakov.maniflix"
-        navigation = player.loadHTMLString(Self.document, baseURL: URL(string: "https://\(appID)/"))
+        mode = .song
+        seconds = 0
+        resume = true
+        lookup(track)
     }
 
-    func resolve(_ track: AppleTrack) async {
-        let selected = requestedMode
-        guard current?.id == track.id, sources[track.id]?[selected] == nil else { return }
-        resolving = true
-        let ids = await MusicVideoIDs.lookup(track, mv: selected == .mv, token: AppState.shared.token)
-        guard current?.id == track.id, selected == requestedMode, !Task.isCancelled else { return }
-        if let song = ids?.songId, sources[track.id]?[.song] == nil {
-            sources[track.id, default: [:]][.song] = song
-        }
-        if let mv = ids?.videoId, sources[track.id]?[.mv] == nil {
-            sources[track.id, default: [:]][.mv] = mv
-        }
+    private func lookup(_ track: AppleTrack) {
+        request?.cancel()
         resolving = false
-        if sources[track.id]?[selected] != nil { choose(selected) }
-    }
-
-    func paste(_ input: String) -> Bool {
-        guard let track = current, let id = MusicVideoIDs.fromLink(input) else { return false }
-        sources[track.id, default: [:]][requestedMode] = id
-        choose(requestedMode)
-        return true
+        let selected = mode
+        if selected == .song, let url = localFile ?? remoteAudio {
+            loadAudio(url)
+            return
+        }
+        if selected == .mv, let id = videoID {
+            loadMV(id)
+            return
+        }
+        resolving = true
+        request = Task { [weak self] in
+            let result = await MusicVideoIDs.lookup(track, mv: selected == .mv, token: AppState.shared.token)
+            guard let self, !Task.isCancelled, self.current?.id == track.id, self.mode == selected else { return }
+            self.resolving = false
+            if let song = result?.songId { self.songID = song }
+            if let video = result?.videoId, self.videoID == nil { self.videoID = video }
+            if let url = result?.audioSource(for: track.lyricsID) { self.remoteAudio = url }
+            if selected == .song, let url = self.remoteAudio { self.loadAudio(url) }
+            if selected == .mv, let id = self.videoID { self.loadMV(id) }
+        }
     }
 
     func choose(_ next: Mode) {
-        guard let track = current else { return }
-        if requestedMode == next && sources[track.id]?[next] == nil { return }
-        requestedMode = next
-        guard let id = sources[track.id]?[next] else {
-            // Keep the current visible player and clock intact during the lookup.
-            if videoID == nil { mode = next }
-            resolving = true
+        guard current != nil, mode != next, !switching else { return }
+        request?.cancel()
+        if mode == .song { saveAudioClock() }
+        if let player {
+            leaveMV(player) { [weak self] in self?.activate(next) }
+        } else {
+            activate(next)
+        }
+    }
+
+    private func activate(_ next: Mode) {
+        guard let current else { return }
+        mode = next
+        lookup(current)
+    }
+
+    func pasteMV(_ input: String) -> Bool {
+        guard mode == .mv, !switching, let id = MusicVideoIDs.fromLink(input) else { return false }
+        request?.cancel()
+        resolving = false
+        if let player {
+            leaveMV(player) { [weak self] in self?.loadMV(id) }
+        } else {
+            loadMV(id)
+        }
+        return true
+    }
+
+    func useFile(_ url: URL, trackID: String) {
+        guard current?.id == trackID, mode == .song, url.isFileURL else { return }
+        request?.cancel()
+        resolving = false
+        saveAudioClock()
+        releaseFile()
+        if url.startAccessingSecurityScopedResource() { scopedFile = url }
+        localFile = url
+        loadAudio(url)
+    }
+
+    private func releaseFile() {
+        scopedFile?.stopAccessingSecurityScopedResource()
+        scopedFile = nil
+        localFile = nil
+    }
+
+    var isPlaying: Bool { audio.timeControlStatus != .paused }
+    var duration: Double {
+        let value = audio.currentItem?.duration.seconds ?? 0
+        return value.isFinite && value > 0 ? value : current?.duration ?? 0
+    }
+
+    func songTime() -> TimeInterval? {
+        guard mode == .song, audioState == .ready else { return nil }
+        let value = audio.currentTime().seconds
+        return value.isFinite && value >= 0 ? value : nil
+    }
+
+    private func saveAudioClock() {
+        if let time = songTime() {
+            seconds = time
+            resume = isPlaying
+        }
+        stopAudio()
+    }
+
+    private func stopAudio() {
+        audioStatus = nil
+        audioFailure = nil
+        audio.pause()
+        audio.replaceCurrentItem(with: nil)
+        audioState = .empty
+    }
+
+    private func loadAudio(_ url: URL) {
+        stopAudio()
+        audioState = .loading
+        let item = AVPlayerItem(url: url)
+        audio.replaceCurrentItem(with: item)
+        audioFailure = NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime, object: item)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak item] _ in
+                guard let self, let item, self.audio.currentItem === item else { return }
+                self.audioState = .failed
+            }
+        audioStatus = item.publisher(for: \.status, options: [.initial, .new])
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak item] status in
+                guard let self, let item, self.audio.currentItem === item else { return }
+                if status == .failed { self.audioState = .failed }
+                guard status == .readyToPlay, self.audioState == .loading else { return }
+                self.seekThenResume(item)
+            }
+    }
+
+    private func seekThenResume(_ item: AVPlayerItem) {
+        if duration > 0, seconds >= duration {
+            seconds = duration
+            resume = false
+        }
+        if seconds == 0 {
+            audioState = .ready
+            if resume { playAudio() }
             return
         }
-        resolving = false
-        mode = next
-        videoID = id
-        updateSource()
+        let target = CMTime(seconds: seconds, preferredTimescale: 600)
+        audio.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak item] finished in
+            Task { @MainActor in
+                guard let self, let item, self.audio.currentItem === item, self.audioState == .loading else { return }
+                self.audioState = finished ? .ready : .failed
+                if finished && self.resume { self.playAudio() }
+            }
+        }
     }
 
-    private func updateSource() {
-        guard pageReady, let id = MusicVideoIDs.validated(videoID) else { return }
-        player.evaluateJavaScript("window.selectSource('\(id)')", completionHandler: nil)
+    private func playAudio() {
+        guard mode == .song, audioState == .ready, UIApplication.shared.applicationState == .active else { return }
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default)
+        try? session.setActive(true)
+        resume = true
+        audio.play()
     }
 
-    func songTime() async -> TimeInterval? {
-        guard pageReady, mode == .song, videoID != nil,
-              let value = try? await player.evaluateJavaScript("window.songClock()"),
-              let components = value as? [NSNumber], components.count == 2 else { return nil }
-        let time = components[0].doubleValue
-        let duration = components[1].doubleValue
-        guard time.isFinite, duration.isFinite, duration > 0, time >= 0 else { return nil }
-        return min(time, duration)
+    func togglePlayback() {
+        guard let time = songTime() else { return }
+        if isPlaying {
+            pause()
+        } else {
+            if duration > 0 && time >= duration - 0.05 { seekSong(0) }
+            playAudio()
+        }
     }
 
     func seekSong(_ time: TimeInterval) {
-        guard pageReady, mode == .song, videoID != nil, time.isFinite, time >= 0 else { return }
-        player.evaluateJavaScript("window.seekSong(\(time))", completionHandler: nil)
+        guard audioState == .ready, mode == .song, time.isFinite, time >= 0 else { return }
+        seconds = duration > 0 ? min(time, duration) : time
+        audio.seek(to: CMTime(seconds: seconds, preferredTimescale: 600),
+                   toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    // WKWebView exists exclusively while the visible MV tab is selected.
+    private func loadMV(_ id: String) {
+        guard mode == .mv, let id = MusicVideoIDs.validated(id) else { return }
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        config.allowsPictureInPictureMediaPlayback = false
+        let web = WKWebView(frame: .zero, configuration: config)
+        web.navigationDelegate = self
+        videoID = id
+        player = web
+        let appID = Bundle.main.bundleIdentifier?.lowercased() ?? "bond.maniakov.maniflix"
+        navigation = web.loadHTMLString(Self.document, baseURL: URL(string: "https://\(appID)/"))
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard mode == .mv, player === webView, let navigation, navigation === self.navigation,
+              let id = MusicVideoIDs.validated(videoID) else { return }
+        let play = resume && UIApplication.shared.applicationState == .active
+        webView.evaluateJavaScript("window.startMV('\(id)',\(seconds),\(play))", completionHandler: nil)
+    }
+
+    private func leaveMV(_ web: WKWebView, then next: @escaping @MainActor () -> Void) {
+        switching = true
+        request = Task { [weak self] in
+            let clock = try? await web.evaluateJavaScript("window.captureMV?.()")
+            guard let self, !Task.isCancelled, self.player === web else { return }
+            if let values = clock as? [NSNumber], values.count == 2,
+               values[0].doubleValue.isFinite, values[0].doubleValue >= 0 {
+                self.seconds = values[0].doubleValue
+                self.resume = values[1].boolValue && UIApplication.shared.applicationState == .active
+            }
+            self.stopMV()
+            next()
+        }
+    }
+
+    private func stopMV() {
+        navigation = nil
+        player?.navigationDelegate = nil
+        player?.pauseAllMediaPlayback(completionHandler: nil)
+        player?.stopLoading()
+        player?.loadHTMLString("", baseURL: nil)
+        player = nil
+        switching = false
     }
 
     func pause() {
-        guard current != nil else { return }
-        player.evaluateJavaScript("window.pauseMusic?.()", completionHandler: nil)
-        player.pauseAllMediaPlayback(completionHandler: nil)
+        resume = false
+        audio.pause()
+        player?.evaluateJavaScript("window.pauseMusic?.()", completionHandler: nil)
+        player?.pauseAllMediaPlayback(completionHandler: nil)
     }
 
     func open(_ url: URL) {
@@ -142,40 +295,35 @@ final class MusicSession: NSObject, ObservableObject, WKNavigationDelegate {
         UIApplication.shared.open(url)
     }
 
-    func close() {
-        guard current != nil else { return }
-        pause()
-        pageReady = false
-        player.stopLoading()
-        player.loadHTMLString("", baseURL: nil)
-        current = nil
+    private func clearPlayback() {
+        request?.cancel()
+        request = nil
+        stopAudio()
+        releaseFile()
+        stopMV()
+        resolving = false
+        songID = nil
         videoID = nil
+        remoteAudio = nil
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard current != nil, let navigation, navigation === self.navigation else { return }
-        pageReady = true
-        updateSource()
+    func close() {
+        clearPlayback()
+        current = nil
     }
 
-    // A single visible iframe survives changes between song and MV.
     private static let document = """
     <!doctype html><html><head>
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <style>html,body,#player{width:100%;height:100%;margin:0;border:0;background:#000}</style>
     </head><body><div id="player"></div><script>
-    let player, selected = null, ready = false, position = 0, resume = true;
-    function isCurrentSource() {
-      if (!ready || !selected) return false;
-      const url = player.getVideoUrl();
-      return !!url && new URL(url, document.baseURI).searchParams.get('v') === selected;
-    }
-    function applySource() {
-      if (!selected || !ready) return;
-      const source = {videoId: selected, startSeconds: position};
-      if (resume && !document.hidden) player.loadVideoById(source);
-      else player.cueVideoById(source);
+    let player, selected, ready = false, position = 0, resume = false;
+    function startMV(id, time, play) {
+      selected = id;
+      position = time;
+      resume = play;
+      mount();
     }
     function mount() {
       if (!selected || !window.YT || !YT.Player || player) return;
@@ -184,9 +332,10 @@ final class MusicSession: NSObject, ObservableObject, WKNavigationDelegate {
         playerVars: {playsinline: 1, controls: 1, origin: new URL(document.baseURI).origin},
         events: {
           onReady: e => {
-            if (e.target !== player) return;
             ready = true;
-            applySource();
+            const source = {videoId: selected, startSeconds: position};
+            if (resume && !document.hidden) e.target.loadVideoById(source);
+            else e.target.cueVideoById(source);
           },
           onStateChange: e => {
             if (document.hidden && e.data === YT.PlayerState.PLAYING) pauseMusic();
@@ -202,35 +351,20 @@ final class MusicSession: NSObject, ObservableObject, WKNavigationDelegate {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) pauseMusic();
     });
-    function songClock() {
-      if (!isCurrentSource()) return [];
-      const time = player.getPlayerState() === YT.PlayerState.CUED ? position : player.getCurrentTime();
-      return [time, player.getDuration()];
-    }
-    function seekSong(time) {
-      if (!ready || !selected) return;
-      position = Math.min(time, player.getDuration() || time);
-      player.seekTo(position, true);
-    }
-    function selectSource(id) {
-      if (!id || id === selected) return;
-      // While a new source is loading YouTube can briefly report the old
-      // ID, or report zero seconds. Keep the last valid checkpoint then.
-      if (isCurrentSource()) {
-        const state = player.getPlayerState();
-        const seconds = player.getCurrentTime();
-        if (state === YT.PlayerState.ENDED) {
-          position = 0;
-          resume = false;
-        } else if (state === YT.PlayerState.PLAYING || state === YT.PlayerState.PAUSED ||
-                   (state === YT.PlayerState.BUFFERING && seconds > 0)) {
-          if (Number.isFinite(seconds) && seconds >= 0) position = seconds;
-          resume = state !== YT.PlayerState.PAUSED;
-        }
+    function captureMV() {
+      if (!ready) return [];
+      const state = player.getPlayerState();
+      const time = player.getCurrentTime();
+      if (state === YT.PlayerState.ENDED) {
+        position = 0;
+        resume = false;
+      } else if (state === YT.PlayerState.PLAYING || state === YT.PlayerState.PAUSED ||
+                 (state === YT.PlayerState.BUFFERING && time > 0)) {
+        if (Number.isFinite(time) && time >= 0) position = time;
+        resume = state !== YT.PlayerState.PAUSED;
       }
-      selected = id;
-      if (ready) applySource();
-      else mount();
+      player.pauseVideo();
+      return [position, resume ? 1 : 0];
     }
     </script><script src="https://www.youtube.com/iframe_api" async></script></body></html>
     """

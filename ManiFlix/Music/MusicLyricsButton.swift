@@ -57,9 +57,9 @@ struct MusicLyricsButton: View {
 
     private func followSong() async {
         clock = nil
-        guard phase == .active, music.videoID != nil else { return }
+        guard phase == .active, music.audioState == .ready else { return }
         while !Task.isCancelled, music.mode == .song, music.current?.id == track.id {
-            let time = await music.songTime()
+            let time = music.songTime()
             guard !Task.isCancelled else { return }
             if let time { clock = time }
             do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
@@ -83,7 +83,7 @@ struct MusicLyricsButton: View {
                         }.padding(.vertical)
                     }
                 }
-                .task(id: "\(music.videoID ?? ""):\(phase == .active)") { await followSong() }
+                .task(id: "\(music.audioState == .ready):\(phase == .active)") { await followSong() }
                 HStack(spacing: 8) {
                     if let sheetSource {
                         Text(sheetSource.source)

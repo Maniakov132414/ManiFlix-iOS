@@ -139,6 +139,13 @@ enum AppleCatalog {
         return try decode(data, query: query)
     }
 
+    static func playerArtwork(_ url: URL) async throws -> Data {
+        let source = url.absoluteString.replacingOccurrences(of: "/100x100bb.", with: "/600x600bb.")
+        if let large = URL(string: source), large != url, let data = try? await artwork(large) { return data }
+        try Task.checkCancellation()
+        return try await artwork(url)
+    }
+
     static func artwork(_ url: URL) async throws -> Data {
         let (data, response) = try await session.data(from: url)
         guard (response as? HTTPURLResponse)?.statusCode == 200,
@@ -151,6 +158,20 @@ enum AppleCatalog {
 struct MusicVideoIDs: Decodable {
     let songId: String?
     let videoId: String?
+    let audioUrl: String?
+
+    // Never feed a provider-supplied host or another recording to the native player.
+    func audioSource(for trackID: String) -> URL? {
+        guard let raw = audioUrl, let value = URLComponents(string: raw),
+              value.user == nil, value.password == nil, value.port == nil, value.fragment == nil,
+              (value.scheme == nil && value.host == nil) ||
+                (value.scheme == "https" && value.host == "phim.maniakov.bond"),
+              value.percentEncodedPath == "/api/music/audio",
+              let items = value.queryItems, items.count == 1, items[0].name == "id",
+              items[0].value == trackID, trackID.hasPrefix("apple:"),
+              let number = Int64(trackID.dropFirst(6)), number > 0, trackID == "apple:\(number)" else { return nil }
+        return URL(string: "https://phim.maniakov.bond/api/music/audio?id=apple%3A\(number)")
+    }
 
     static func validated(_ raw: String?) -> String? {
         guard let raw, raw.utf8.count == 11, raw.utf8.allSatisfy({
@@ -189,7 +210,7 @@ struct MusicVideoIDs: Decodable {
         if let (data, response) = try? await URLSession.shared.data(for: request),
            (response as? HTTPURLResponse)?.statusCode == 200, data.count < 16_384,
            let ids = try? JSONDecoder().decode(Self.self, from: data) {
-            return Self(songId: validated(ids.songId), videoId: validated(ids.videoId))
+            return Self(songId: validated(ids.songId), videoId: validated(ids.videoId), audioUrl: ids.audioUrl)
         }
         guard !mv, !Task.isCancelled,
               let url = URL(string: "https://link.binimum.org/api/v1/resolve/apple_music/\(track.id)"),
@@ -197,7 +218,7 @@ struct MusicVideoIDs: Decodable {
               (response as? HTTPURLResponse)?.statusCode == 200, data.count < 65_536,
               let match = try? JSONDecoder().decode(Recording.self, from: data),
               match.apple_music == track.id else { return nil }
-        return Self(songId: validated(match.youtube), videoId: nil)
+        return Self(songId: validated(match.youtube), videoId: nil, audioUrl: nil)
     }
 
     private struct Recording: Decodable {

@@ -71,6 +71,25 @@ final class AppleCatalogTests: XCTestCase {
         XCTAssertEqual(ids.videoId, key)
     }
 
+    func testNativeAudioRequiresSameOriginAndExactRecording() throws {
+        let path = "/api/music/audio?id=apple%3A123"
+        let expected = "https://phim.maniakov.bond" + path
+        func source(_ raw: String) throws -> URL? {
+            let data = try JSONSerialization.data(withJSONObject: ["audioUrl": raw])
+            return try JSONDecoder().decode(MusicVideoIDs.self, from: data).audioSource(for: "apple:123")
+        }
+        XCTAssertEqual(try source(path)?.absoluteString, expected)
+        XCTAssertEqual(try source(expected)?.absoluteString, expected)
+        for invalid in ["https://example.org" + path, "http://phim.maniakov.bond" + path,
+                        "https://user@phim.maniakov.bond" + path, "//phim.maniakov.bond" + path,
+                        path + "4", path + "&id=apple:123", "/api/music/video?id=apple%3A123",
+                        "https://music.youtube.com/watch?v=12345678901", "file:///tmp/a.mp3"] {
+            XCTAssertNil(try source(invalid))
+        }
+        let external = MusicVideoIDs(songId: "12345678901", videoId: "abc12345678", audioUrl: nil)
+        XCTAssertNil(external.audioSource(for: "apple:123"))
+    }
+
     func testQueryEncoding() throws {
         XCTAssertEqual(try AppleCatalog.endpoint(" ").absoluteString,
                        "https://rss.marketingtools.apple.com/api/v2/vn/music/most-played/100/songs.json")
