@@ -5,8 +5,7 @@ struct AppleTrack: Identifiable, Decodable {
     let title: String
     let artist: String
     let cover: URL?
-    let page: URL
-    let embeddedPlayer: URL
+    let songSearch: URL
     let videoSearch: URL
     let duration: TimeInterval?
 
@@ -30,15 +29,12 @@ struct AppleTrack: Identifiable, Decodable {
         let link = try c.decode(String.self, forKey: chart ? .url : .trackViewUrl)
         guard let number = Int64(key), number > 0, String(number) == key,
               !label.isEmpty, !name.isEmpty,
-              var parts = URLComponents(string: link),
+              let parts = URLComponents(string: link),
               parts.scheme == "https", parts.host == "music.apple.com",
               parts.user == nil, parts.password == nil, parts.port == nil,
               (parts.path.hasPrefix("/vn/album/") && parts.queryItems?.first(where: { $0.name == "i" })?.value == key)
-                || (parts.path.hasPrefix("/vn/song/") && parts.path.hasSuffix("/" + key)),
-              let page = parts.url else { throw URLError(.cannotParseResponse) }
+                || (parts.path.hasPrefix("/vn/song/") && parts.path.hasSuffix("/" + key)) else { throw URLError(.cannotParseResponse) }
 
-        parts.host = "embed.music.apple.com"
-        guard let embed = parts.url else { throw URLError(.badURL) }
         var youtube = URLComponents()
         youtube.scheme = "https"
         youtube.host = "www.youtube.com"
@@ -50,9 +46,14 @@ struct AppleTrack: Identifiable, Decodable {
         id = key
         title = label
         artist = name
-        self.page = page
-        embeddedPlayer = embed
+
         videoSearch = video
+        youtube.host = "music.youtube.com"
+        youtube.path = "/search"
+        youtube.queryItems = [URLQueryItem(name: "q", value: "\(label) \(name)")]
+        youtube.percentEncodedQuery = youtube.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        guard let song = youtube.url else { throw URLError(.badURL) }
+        songSearch = song
         let artwork = try? c.decode(URL.self, forKey: .artworkUrl100)
         cover = artwork.flatMap { $0.scheme == "https" && $0.host?.hasSuffix(".mzstatic.com") == true ? $0 : nil }
         let millis = try? c.decode(Double.self, forKey: .trackTimeMillis)
@@ -144,5 +145,57 @@ enum AppleCatalog {
               response.mimeType?.hasPrefix("image/") == true, data.count <= 4_000_000
         else { throw Failure.unavailable }
         return data
+    }
+}
+
+struct MusicVideoIDs: Decodable {
+    let songId: String?
+    let videoId: String?
+
+    static func validated(_ raw: String?) -> String? {
+        guard let raw, raw.utf8.count == 11, raw.utf8.allSatisfy({
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95
+        }) else { return nil }
+        return raw
+    }
+
+    static func fromLink(_ input: String) -> String? {
+        guard let parts = URLComponents(string: input.trimmingCharacters(in: .whitespacesAndNewlines)),
+              parts.scheme == "https", let host = parts.host?.lowercased(),
+              parts.user == nil, parts.password == nil, parts.port == nil else { return nil }
+        if host == "youtu.be" { return validated(String(parts.path.dropFirst())) }
+        guard ["youtube.com", "www.youtube.com", "music.youtube.com", "m.youtube.com"].contains(host) else { return nil }
+        if parts.path.hasPrefix("/embed/") { return validated(String(parts.path.dropFirst(7))) }
+        guard parts.path == "/watch" else { return nil }
+        return validated(parts.queryItems?.first(where: { $0.name == "v" })?.value)
+    }
+
+    static func lookup(_ track: AppleTrack, mv: Bool, token: String?) async -> Self? {
+        var request = URLRequest(url: URL(string: "https://phim.maniakov.bond/api/music/video")!,
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if mv, let token, !token.isEmpty {
+            request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        }
+        request.httpBody = try? JSONEncoder().encode(["id": track.lyricsID, "mode": mv ? "mv" : "song"])
+        if let (data, response) = try? await URLSession.shared.data(for: request),
+           (response as? HTTPURLResponse)?.statusCode == 200, data.count < 16_384,
+           let ids = try? JSONDecoder().decode(Self.self, from: data) {
+            return Self(songId: validated(ids.songId), videoId: validated(ids.videoId))
+        }
+        guard !mv, !Task.isCancelled,
+              let url = URL(string: "https://link.binimum.org/api/v1/resolve/apple_music/\(track.id)"),
+              let (data, response) = try? await URLSession.shared.data(from: url),
+              (response as? HTTPURLResponse)?.statusCode == 200, data.count < 65_536,
+              let match = try? JSONDecoder().decode(Recording.self, from: data),
+              match.apple_music == track.id else { return nil }
+        return Self(songId: validated(match.youtube), videoId: nil)
+    }
+
+    private struct Recording: Decodable {
+        let apple_music: String
+        let youtube: String?
     }
 }

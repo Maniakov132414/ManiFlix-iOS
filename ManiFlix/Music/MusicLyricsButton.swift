@@ -3,6 +3,9 @@ import SwiftUI
 @MainActor
 struct MusicLyricsButton: View {
     let track: AppleTrack
+    @ObservedObject var music: MusicSession
+    @Environment(\.scenePhase) private var phase
+    @State private var clock: TimeInterval?
     @State private var presented = false
     @State private var sheetSource: MusicCueSheet?
     @State private var lines: [LRCLine] = []
@@ -13,12 +16,12 @@ struct MusicLyricsButton: View {
     private var label: String { english ? "Lyrics" : "Lời bài hát" }
 
     var body: some View {
-        Button(action: { presented = true }) {
+        Button(action: { presented.toggle() }) {
             Label(label, systemImage: "quote.bubble.fill").font(.caption.bold()).lineLimit(1).fixedSize()
                 .frame(minWidth: 44, minHeight: 44)
         }
         .accessibilityLabel(Text(label))
-        .sheet(isPresented: $presented) {
+        if presented {
             sheet.task(id: "\(track.id):\(retry)") { await load() }
         }
     }
@@ -52,31 +55,35 @@ struct MusicLyricsButton: View {
         loading = false
     }
 
+    private func followSong() async {
+        clock = nil
+        guard phase == .active, music.videoID != nil else { return }
+        while !Task.isCancelled, music.mode == .song, music.current?.id == track.id {
+            let time = await music.songTime()
+            guard !Task.isCancelled else { return }
+            if let time { clock = time }
+            do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
+        }
+    }
+
     private var sheet: some View {
         VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                MusicArtwork(url: track.cover, size: 52)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(track.title).font(.headline).lineLimit(2)
-                    Text(track.artist).font(.subheadline).opacity(0.72).lineLimit(1)
-                }
-                Spacer()
-                Button { presented = false } label: {
-                    Image(systemName: "chevron.down").frame(width: 44, height: 44)
-                        .background(.ultraThinMaterial, in: Circle())
-                }
-                .accessibilityLabel(english ? "Close lyrics" : "Đóng lời bài hát")
-            }
             if !lines.isEmpty {
-                // The official web player does not expose a playback clock.
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18) {
-                        ForEach(lines) { line in
-                            Text(line.text).font(.title2.bold())
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }.padding(.vertical)
+                VStack(spacing: 0) {
+                    if let clock {
+                        SyncedLyricsView(lines: lines, currentTime: clock, onSeek: { music.seekSong($0) })
+                            .environment(\.locale, Locale(identifier: english ? "en" : "vi"))
+                            .frame(height: 320)
+                    } else {
+                        LazyVStack(alignment: .leading, spacing: 18) {
+                            ForEach(lines) { line in
+                                Text(line.text).font(.title3.bold())
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }.padding(.vertical)
+                    }
                 }
+                .task(id: "\(music.videoID ?? ""):\(phase == .active)") { await followSong() }
                 HStack(spacing: 8) {
                     if let sheetSource {
                         Text(sheetSource.source)

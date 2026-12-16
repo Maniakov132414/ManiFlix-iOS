@@ -41,9 +41,7 @@ struct ManiFlixMusicView: View {
                         Text(prefs.tr("Top 100 Việt Nam", "Vietnam Top 100")).font(.title2.bold())
                     }
                     Spacer()
-                    Button("Apple Music ↗") {
-                        music.open(URL(string: "https://music.apple.com/vn/")!)
-                    }
+                    Text("Apple Music").foregroundColor(.secondary)
                     if !term.isEmpty {
                         Button(prefs.tr("Khám phá", "Explore")) {
                             query = ""
@@ -75,19 +73,17 @@ struct ManiFlixMusicView: View {
             }
             .padding(16)
         }
-        .safeAreaInset(edge: .bottom) {
-            if let track = music.current {
-                MusicControls(music: music, track: track)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 6)
-            }
+        .sheet(isPresented: Binding(get: { music.current != nil }, set: { showing in
+            if !showing { music.close() }
+        })) {
+            MusicControls(music: music)
         }
         .foregroundColor(ManiFlixTheme.primaryText(scheme))
         .background(ManiFlixTheme.background(scheme: scheme).ignoresSafeArea())
         .tint(prefs.currentAccentColor)
         .navigationTitle(prefs.tr("Nghe nhạc", "Music"))
         .onChange(of: phase) { next in
-            if next == .background && !prefs.lockScreenBackgroundPlayback { music.pause() }
+            if next != .active { music.pause() }
         }
         .alert(prefs.tr("Dừng phim để nghe nhạc?", "Stop the movie to play music?"), isPresented: $confirmMovieStop) {
             Button(prefs.tr("Nghe nhạc", "Play music")) {
@@ -133,7 +129,7 @@ struct ManiFlixMusicView: View {
                 Button {
                     playSelection(track)
                 } label: {
-                    Label("Apple Music", systemImage: "music.note").font(.callout.bold())
+                    Label(prefs.tr("Chọn bài", "Select song"), systemImage: "music.note").font(.callout.bold())
                 }
                 .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
                 .padding(.top, 5)
@@ -210,7 +206,7 @@ struct ManiFlixMusicView: View {
                 } else if !selected {
                     Button(prefs.tr("Xóa khỏi hàng đợi", "Remove from queue")) { music.remove(track) }
                 }
-                Button(prefs.tr("Mở trên Apple Music", "Open on Apple Music")) { music.open(track.page) }
+                Button(prefs.tr("Tìm trên YouTube Music", "Find on YouTube Music")) { music.open(track.songSearch) }
                 Button(prefs.tr("Tìm MV trên YouTube", "Find MV on YouTube")) { music.open(track.videoSearch) }
             } label: {
                 Image(systemName: "ellipsis").frame(width: 44, height: 44)
@@ -223,8 +219,8 @@ struct ManiFlixMusicView: View {
         VStack(alignment: .leading, spacing: 12) {
             Divider()
             Text(prefs.tr(
-                "Yêu thích và hàng đợi chỉ lưu trong phiên. Apple nhận từ khóa tìm kiếm và quản lý việc phát nhạc. Khi bạn chọn tìm MV, YouTube nhận tên bài và nghệ sĩ. Khi bạn mở lời bài hát, ManiFlix dùng mã bài Apple để tìm lời nếu bạn đăng nhập. Nếu cần, ứng dụng gửi tên bài, nghệ sĩ và thời lượng đến LRCLIB.",
-                "Favorites and queue last for this session. Apple receives searches and controls playback. YouTube receives the title and artist when you search for a video. When you open lyrics while signed in, ManiFlix receives the Apple song ID. If needed, the app sends the title, artist and duration to LRCLIB."
+                "Yêu thích và hàng đợi chỉ lưu trong phiên. Apple cung cấp bảng xếp hạng, tìm kiếm và ảnh bìa. ManiFlix dùng mã bài để tìm video và lời bài hát. Khi cần, ứng dụng gửi mã bài đến Link để tìm bản nhạc. Video phát qua YouTube. Khi cần, ứng dụng gửi tên bài, nghệ sĩ và thời lượng đến LRCLIB để tìm lời.",
+                "Favorites and queue last for this session. Apple provides charts, search and artwork. ManiFlix uses the song ID to find videos and lyrics. If needed, the app sends this ID to Link to find the song. Videos play on YouTube. If needed, the app sends the title, artist and duration to LRCLIB for lyrics."
             ))
             Link(prefs.tr("Quyền riêng tư của Apple", "Apple Privacy"), destination: URL(string: "https://www.apple.com/privacy/")!)
         }
@@ -261,52 +257,187 @@ struct MusicArtwork: View {
 @MainActor
 private struct MusicControls: View {
     @ObservedObject var music: MusicSession
-    let track: AppleTrack
     @ObservedObject private var prefs = AppPreferences.shared
+    @State private var link = ""
+    @State private var invalid = false
+    @FocusState private var editing: Bool
+    @Environment(\.verticalSizeClass) private var sizeClass
 
     var body: some View {
-        VStack(spacing: 4) {
-            if music.unavailable {
-                Text(prefs.tr("Không tải được trình phát. Mở bài trên Apple Music.", "Player unavailable. Open this song on Apple Music."))
-                    .font(.callout)
-            } else {
-                AppleMusicPlayer(player: music.player)
-                    .frame(height: 150)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
-            HStack {
-                Button { music.open(track.page) } label: {
-                    Label("Apple Music", systemImage: "arrow.up.right")
-                }
-                Spacer()
-                Button { music.open(track.videoSearch) } label: {
-                    Label(prefs.tr("Tìm MV YouTube", "Find YouTube MV"), systemImage: "play.rectangle")
+        VStack(spacing: 10) {
+            if let track = music.current {
+                header
+                if sizeClass == .compact {
+                    HStack {
+                        screen(track)
+                        details(track)
+                    }
+                } else {
+                    screen(track)
+                    details(track)
                 }
             }
-            .font(.subheadline.bold())
-            .frame(minHeight: 44)
-            HStack {
-                Button { music.step(-1) } label: {
-                    Image(systemName: "backward.end.fill").frame(width: 44, height: 44)
-                }
-                .disabled(!music.canGoBack)
-                .accessibilityLabel(prefs.tr("Bài trước", "Previous track"))
-                Button { music.step(1) } label: {
-                    Image(systemName: "forward.end.fill").frame(width: 44, height: 44)
-                }
-                .disabled(!music.canAdvance)
-                .accessibilityLabel(prefs.tr("Bài tiếp", "Next track"))
-                Spacer()
-                MusicLyricsButton(track: track)
-                Spacer()
-                Button { music.close() } label: {
-                    Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
-                }
-                .accessibilityLabel(prefs.tr("Đóng trình phát", "Close player"))
-            }
-            Text("Provided courtesy of Apple Music").font(.caption2).foregroundColor(.secondary)
         }
-        .padding(12)
-        .adaptiveGlassCard(cornerRadius: 18)
+        .padding(16)
+        .background(Color(white: 0.07).ignoresSafeArea())
+        .foregroundColor(.white)
+        .preferredColorScheme(.dark)
+        .tint(prefs.currentAccentColor)
+        .task(id: "\(music.current?.id ?? ""):\(music.requestedMode.rawValue)") {
+            resetField()
+            if let track = music.current { await music.resolve(track) }
+        }
+        .onDisappear { music.pause() }
+    }
+
+    private var header: some View {
+        HStack(spacing: 6) {
+            tab(.song, title: prefs.tr("Bài hát", "Song"))
+            tab(.mv, title: "MV")
+            Spacer()
+            Button { music.close() } label: {
+                Image(systemName: "xmark.circle.fill").font(.title2).frame(width: 44, height: 44)
+            }
+            .accessibilityLabel(prefs.tr("Đóng trình phát", "Close player"))
+        }
+    }
+
+    private func tab(_ mode: MusicSession.Mode, title: String) -> some View {
+        Button {
+            resetField()
+            music.choose(mode)
+        } label: {
+            Text(title).font(.subheadline.bold()).padding(.horizontal, 16).padding(.vertical, 7)
+                .foregroundColor(music.mode == mode ? .black : .white)
+                .background(music.mode == mode ? Color.white : Color.white.opacity(0.14), in: Capsule())
+                .frame(minHeight: 44)
+        }
+        .accessibilityAddTraits(music.mode == mode ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private func screen(_ track: AppleTrack) -> some View {
+        if music.videoID != nil {
+            MusicYouTubePlayer(player: music.player)
+                .frame(minWidth: 200, maxWidth: .infinity, minHeight: 200, maxHeight: sizeClass == .compact ? 220 : 240)
+                .layoutPriority(1)
+        } else if music.resolving {
+            ProgressView(prefs.tr("Đang tìm trên YouTube…", "Searching YouTube…"))
+                .frame(maxWidth: .infinity, minHeight: 88)
+        } else {
+            Text(music.mode == .song
+                 ? prefs.tr("Chưa tìm thấy bản nhạc. Dán liên kết YouTube của bài hát.", "No song found. Paste a YouTube song link.")
+                 : prefs.tr("Chưa tìm thấy MV. Dán liên kết YouTube của MV.", "No MV found. Paste a YouTube video link."))
+                .font(.callout).multilineTextAlignment(.center)
+                .padding(12).frame(maxWidth: .infinity)
+                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+
+    private func details(_ track: AppleTrack) -> some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                if music.requestedMode != music.mode {
+                    if music.resolving {
+                        ProgressView(prefs.tr("Đang tìm nguồn khác…", "Looking for another source…"))
+                    } else {
+                        Text(music.requestedMode == .mv
+                             ? prefs.tr("Chưa có MV. Bài hát vẫn mở. Dán liên kết MV để chuyển.", "No MV found. The song stays open. Paste an MV link to switch.")
+                             : prefs.tr("Chưa có bản nhạc. MV vẫn mở. Dán liên kết bài hát để chuyển.", "No song found. The MV stays open. Paste a song link to switch."))
+                            .font(.callout).multilineTextAlignment(.center)
+                    }
+                }
+                if music.mode == .song {
+                    AlbumPanel(track: track).id(track.id)
+                } else {
+                    Text(track.title).font(.headline)
+                    Text(track.artist).font(.subheadline).foregroundColor(.secondary)
+                }
+                HStack(spacing: 14) {
+                    Button { music.step(-1) } label: {
+                        Image(systemName: "backward.end.fill").frame(width: 44, height: 44)
+                    }
+                    .disabled(!music.canGoBack)
+                    .accessibilityLabel(prefs.tr("Bài trước", "Previous track"))
+                    Button {
+                        music.open(music.requestedMode == .song ? track.songSearch : track.videoSearch)
+                    } label: {
+                        Label(music.requestedMode == .song ? "YouTube Music" : "YouTube", systemImage: "magnifyingglass")
+                            .font(.subheadline.bold()).frame(minHeight: 44)
+                    }
+                    Button { music.step(1) } label: {
+                        Image(systemName: "forward.end.fill").frame(width: 44, height: 44)
+                    }
+                    .disabled(!music.canAdvance)
+                    .accessibilityLabel(prefs.tr("Bài tiếp", "Next track"))
+                }
+                HStack {
+                    TextField(prefs.tr("Dán liên kết YouTube", "Paste YouTube link"), text: $link)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).disableAutocorrection(true)
+                        .textFieldStyle(.roundedBorder).focused($editing).onSubmit { applyLink() }
+                    Button(prefs.tr("Mở", "Open")) { applyLink() }.buttonStyle(.bordered)
+                }
+                if invalid {
+                    Text(prefs.tr("Liên kết không hợp lệ. Hãy chọn video YouTube, không dùng Shorts.",
+                                  "Invalid link. Choose a YouTube video, excluding Shorts."))
+                        .font(.footnote).foregroundColor(.orange)
+                }
+                if music.mode == .song { MusicLyricsButton(track: track, music: music).id(track.id) }
+            }
+        }
+    }
+
+    private func applyLink() {
+        if music.paste(link) { resetField() } else { invalid = true }
+    }
+
+    private func resetField() {
+        link = ""
+        invalid = false
+        editing = false
+    }
+}
+
+private struct AlbumPanel: View {
+    let track: AppleTrack
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drift = false
+    @State private var image: UIImage?
+
+    var body: some View {
+        HStack(spacing: 16) {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit().frame(width: 96, height: 96)
+                    .cornerRadius(12).shadow(radius: 8)
+                    .scaleEffect(drift && !reduceMotion ? 1.035 : 1)
+                    .offset(y: drift && !reduceMotion ? -3 : 0)
+                    .onAppear { animate() }
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                Text(track.title).font(.title3.bold()).lineLimit(3)
+                Text(track.artist).font(.subheadline).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(18).frame(maxWidth: .infinity, minHeight: 128)
+        .background {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+                    .scaleEffect(drift && !reduceMotion ? 1.4 : 1.15)
+                    .offset(x: drift && !reduceMotion ? -15 : 12)
+                    .blur(radius: 24).opacity(0.55)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .task(id: track.cover) {
+            guard let url = track.cover, let data = try? await AppleCatalog.artwork(url), !Task.isCancelled else { return }
+            image = UIImage(data: data)
+        }
+        .onChange(of: reduceMotion) { _ in animate() }
+    }
+
+    private func animate() {
+        if reduceMotion { drift = false }
+        else { withAnimation(.easeInOut(duration: 6).repeatForever(autoreverses: true)) { drift = true } }
     }
 }

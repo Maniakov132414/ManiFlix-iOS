@@ -7,13 +7,21 @@ final class MusicSession: NSObject, ObservableObject, WKNavigationDelegate {
     @Published private(set) var queue: [AppleTrack] = []
     @Published private(set) var favorites: [AppleTrack] = []
     @Published private(set) var current: AppleTrack?
-    @Published private(set) var unavailable = false
+    enum Mode: String { case song, mv }
+    @Published private(set) var mode = Mode.song
+    @Published private(set) var requestedMode = Mode.song
+    @Published private(set) var resolving = false
+    @Published private(set) var videoID: String?
+    private var sources: [String: [Mode: String]] = [:]
+    private var pageReady = false
+    private var navigation: WKNavigation?
 
     private(set) lazy var player: WKWebView = {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.allowsInlineMediaPlayback = true
-        config.mediaTypesRequiringUserActionForPlayback = .all
+        config.mediaTypesRequiringUserActionForPlayback = []
+        config.allowsPictureInPictureMediaPlayback = false
         let web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         return web
@@ -52,51 +60,161 @@ final class MusicSession: NSObject, ObservableObject, WKNavigationDelegate {
     }
 
     private func start(_ track: AppleTrack) {
-        if current != nil { pause() }
+        pause()
+        pageReady = false
+        mode = .song
+        requestedMode = .song
         current = track
-        unavailable = false
-        player.load(URLRequest(url: track.embeddedPlayer))
+        videoID = sources[track.id]?[mode]
+        resolving = videoID == nil
+        navigation = player.loadHTMLString(Self.document, baseURL: URL(string: "https://phim.maniakov.bond/"))
+    }
+
+    func resolve(_ track: AppleTrack) async {
+        let selected = requestedMode
+        guard current?.id == track.id, sources[track.id]?[selected] == nil else { return }
+        resolving = true
+        let ids = await MusicVideoIDs.lookup(track, mv: selected == .mv, token: AppState.shared.token)
+        guard current?.id == track.id, selected == requestedMode, !Task.isCancelled else { return }
+        if let song = ids?.songId, sources[track.id]?[.song] == nil {
+            sources[track.id, default: [:]][.song] = song
+        }
+        if let mv = ids?.videoId, sources[track.id]?[.mv] == nil {
+            sources[track.id, default: [:]][.mv] = mv
+        }
+        resolving = false
+        if sources[track.id]?[selected] != nil { choose(selected) }
+    }
+
+    func paste(_ input: String) -> Bool {
+        guard let track = current, let id = MusicVideoIDs.fromLink(input) else { return false }
+        sources[track.id, default: [:]][requestedMode] = id
+        choose(requestedMode)
+        return true
+    }
+
+    func choose(_ next: Mode) {
+        guard let track = current else { return }
+        if requestedMode == next && sources[track.id]?[next] == nil { return }
+        requestedMode = next
+        guard let id = sources[track.id]?[next] else {
+            // Keep the current visible player and clock intact during the lookup.
+            if videoID == nil { mode = next }
+            resolving = true
+            return
+        }
+        resolving = false
+        mode = next
+        videoID = id
+        updateSource()
+    }
+
+    private func updateSource() {
+        guard pageReady, let id = MusicVideoIDs.validated(videoID) else { return }
+        player.evaluateJavaScript("window.selectSource('\(id)')", completionHandler: nil)
+    }
+
+    func songTime() async -> TimeInterval? {
+        guard pageReady, mode == .song, videoID != nil,
+              let value = try? await player.evaluateJavaScript("window.songClock()"),
+              let components = value as? [NSNumber], components.count == 2 else { return nil }
+        let time = components[0].doubleValue
+        let duration = components[1].doubleValue
+        guard time.isFinite, duration.isFinite, duration > 0, time >= 0 else { return nil }
+        return min(time, duration)
+    }
+
+    func seekSong(_ time: TimeInterval) {
+        guard pageReady, mode == .song, videoID != nil, time.isFinite, time >= 0 else { return }
+        player.evaluateJavaScript("window.seekSong(\(time))", completionHandler: nil)
     }
 
     func pause() {
-        if current != nil { player.pauseAllMediaPlayback(completionHandler: nil) }
+        guard current != nil else { return }
+        player.evaluateJavaScript("window.pauseMusic?.()", completionHandler: nil)
+        player.pauseAllMediaPlayback(completionHandler: nil)
     }
 
     func open(_ url: URL) {
-        guard current != nil else { UIApplication.shared.open(url); return }
-        player.pauseAllMediaPlayback { UIApplication.shared.open(url) }
+        pause()
+        UIApplication.shared.open(url)
     }
 
     func close() {
         guard current != nil else { return }
         pause()
+        pageReady = false
         player.stopLoading()
         player.loadHTMLString("", baseURL: nil)
         current = nil
+        videoID = nil
     }
 
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        if (error as NSError).code != NSURLErrorCancelled { unavailable = true }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard current != nil, let navigation, navigation === self.navigation else { return }
+        pageReady = true
+        updateSource()
     }
 
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        if (error as NSError).code != NSURLErrorCancelled { unavailable = true }
+    // A single visible iframe survives changes between song and MV.
+    private static let document = """
+    <!doctype html><html><head>
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <style>html,body,#player{width:100%;height:100%;margin:0;border:0;background:#000}</style>
+    </head><body><div id="player"></div><script>
+    let player, selected = null, ready = false, position = 0, resume = false;
+    function applySource() {
+      if (!selected || !ready) return;
+      const source = {videoId: selected, startSeconds: position};
+      if (resume) player.loadVideoById(source);
+      else player.cueVideoById(source);
     }
-
-    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        if action.navigationType == .linkActivated || action.targetFrame == nil {
-            decisionHandler(.cancel)
-            if let url = action.request.url, url.scheme == "https", url.host == "music.apple.com" {
-                open(url)
-            }
-            return
+    function mount() {
+      if (!selected || !window.YT || !YT.Player || player) return;
+      player = new YT.Player('player', {
+        width: '100%', height: '100%',
+        playerVars: {playsinline: 1, controls: 1, origin: 'https://phim.maniakov.bond'},
+        events: {onReady: e => {
+          if (e.target !== player) return;
+          ready = true;
+          applySource();
+        }}
+      });
+    }
+    function onYouTubeIframeAPIReady() { mount(); }
+    function pauseMusic() {
+      resume = false;
+      if (ready) player.pauseVideo();
+    }
+    function songClock() {
+      if (!ready || !selected) return [];
+      const time = player.getPlayerState() === YT.PlayerState.CUED ? position : player.getCurrentTime();
+      return [time, player.getDuration()];
+    }
+    function seekSong(time) {
+      if (!ready || !selected) return;
+      position = Math.min(time, player.getDuration() || time);
+      player.seekTo(position, true);
+    }
+    function selectSource(id) {
+      if (!id || id === selected) return;
+      if (ready && selected) {
+        const state = player.getPlayerState();
+        if (state !== YT.PlayerState.CUED && state !== -1) {
+          position = state === YT.PlayerState.ENDED ? 0 : (player.getCurrentTime() || 0);
+          resume = state === YT.PlayerState.PLAYING || state === YT.PlayerState.BUFFERING;
         }
-        decisionHandler(.allow)
+      }
+      selected = id;
+      if (ready) applySource();
+      else mount();
     }
+    </script><script src="https://www.youtube.com/iframe_api" async></script></body></html>
+    """
 }
 
-struct AppleMusicPlayer: UIViewRepresentable {
+struct MusicYouTubePlayer: UIViewRepresentable {
     let player: WKWebView
     func makeUIView(context: Context) -> WKWebView { player }
     func updateUIView(_ uiView: WKWebView, context: Context) {}

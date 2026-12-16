@@ -23,8 +23,9 @@ final class AppleCatalogTests: XCTestCase {
         XCTAssertEqual(song.lyricsID, "apple:6770896822")
         XCTAssertEqual(song.cover?.host, "is1-ssl.mzstatic.com")
         XCTAssertNil(song.duration)
-        XCTAssertEqual(song.page.absoluteString, link)
-        XCTAssertEqual(song.embeddedPlayer.host, "embed.music.apple.com")
+        XCTAssertEqual(song.songSearch.host, "music.youtube.com")
+        XCTAssertEqual(URLComponents(url: song.songSearch, resolvingAgainstBaseURL: false)?.queryItems?.first?.value,
+                       "Come My Way Sơn Tùng M-TP & Tyga")
         XCTAssertEqual(song.videoSearch.host, "www.youtube.com")
         let query = URLComponents(url: song.videoSearch, resolvingAgainstBaseURL: false)?.queryItems?.first
         XCTAssertEqual(query?.name, "search_query")
@@ -49,6 +50,21 @@ final class AppleCatalogTests: XCTestCase {
         let search = try JSONSerialization.data(withJSONObject: ["results": rows])
         XCTAssertEqual(try AppleCatalog.decode(search, query: "come my way").map(\.id), ["6770896822", "123"])
         XCTAssertEqual(try AppleCatalog.decode(search).map(\.id), ["123", "6770896822"])
+    }
+
+    func testYouTubeLinksAndSeparateSources() throws {
+        let key = "12345678_-A"
+        XCTAssertEqual(MusicVideoIDs.fromLink("https://youtu.be/\(key)?si=abc"), key)
+        XCTAssertEqual(MusicVideoIDs.fromLink(" https://music.youtube.com/watch?v=\(key)&list=abc "), key)
+        XCTAssertEqual(MusicVideoIDs.fromLink("https://www.youtube.com/embed/\(key)"), key)
+        XCTAssertNil(MusicVideoIDs.fromLink("https://youtube.com/shorts/\(key)"))
+        XCTAssertNil(MusicVideoIDs.fromLink("https://youtube.com.example/watch?v=\(key)"))
+        XCTAssertNil(MusicVideoIDs.fromLink("https://youtu.be/invalid"))
+        XCTAssertNil(MusicVideoIDs.validated("abc'1234567"))
+        let json = try JSONSerialization.data(withJSONObject: ["videoId": key])
+        let ids = try JSONDecoder().decode(MusicVideoIDs.self, from: json)
+        XCTAssertNil(ids.songId)
+        XCTAssertEqual(ids.videoId, key)
     }
 
     func testQueryEncoding() throws {
