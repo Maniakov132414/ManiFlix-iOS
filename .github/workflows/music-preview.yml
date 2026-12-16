@@ -23,8 +23,8 @@ jobs:
         run: |
           T="$RUNNER_TEMP/MusicChecks"
           mkdir -p "$T/Sources/ManiFlix" "$T/Tests/ManiFlixTests"
-          cp ManiFlix/Music/{AudiusCatalog,LRCParser,TimedLyricsService}.swift "$T/Sources/ManiFlix/"
-          cp Tests/{AudiusCatalog,LRCParser,TimedLyricsService}Tests.swift "$T/Tests/ManiFlixTests/"
+          cp ManiFlix/Music/{AppleCatalog,LRCParser,TimedLyricsService}.swift "$T/Sources/ManiFlix/"
+          cp Tests/{AppleCatalog,LRCParser,TimedLyricsService}Tests.swift "$T/Tests/ManiFlixTests/"
           cd "$T"
           cat > Package.swift <<'SWIFT'
           // swift-tools-version: 5.9
