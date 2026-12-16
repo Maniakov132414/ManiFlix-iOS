@@ -1206,6 +1206,7 @@ struct ManiFlixWidgetsBundle: WidgetBundle {
         ManiFlixLatestOnlyWidget()
         ManiFlixStandByWidget()
         #if !LEGACY_UI_DEFAULT && canImport(ActivityKit)
+        ManiFlixLyricsWidget()
         ManiFlixLiveActivityWidget()
         #endif
     }

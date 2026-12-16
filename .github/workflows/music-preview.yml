@@ -1,0 +1,43 @@
+name: Check ManiFlix Music preview
+on:
+  push:
+    branches: [ preview/music ]
+permissions:
+  contents: read
+
+jobs:
+  music-preview:
+    name: Test ManiFlix Music on macOS
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check music and lyric behavior
+        if: github.ref_name == 'preview/music'
+        run: |
+          T="$RUNNER_TEMP/MusicChecks"
+          mkdir -p "$T/Sources/ManiFlix" "$T/Tests/ManiFlixTests"
+          cp ManiFlix/Music/{AudiusCatalog,LRCParser}.swift "$T/Sources/ManiFlix/"
+          cp Tests/{AudiusCatalog,LRCParser}Tests.swift "$T/Tests/ManiFlixTests/"
+          cd "$T"
+          cat > Package.swift <<'SWIFT'
+          // swift-tools-version: 5.9
+          import PackageDescription
+          let package = Package(name: "ManiFlix", platforms: [.macOS(.v14)], targets: [
+              .target(name:"ManiFlix"), .testTarget(name:"ManiFlixTests", dependencies:["ManiFlix"])
+          ])
+          SWIFT
+          swift test
+
+      - name: Typecheck Music and Live Lyrics for iOS 17 and 15
+        if: github.ref_name == 'preview/music'
+        run: |
+          set -euo pipefail
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          for v in 17 15; do
+            FLAGS=(-parse-as-library -typecheck -swift-version 5 -sdk "$SDK" -target arm64-apple-ios"$v".0)
+            if [ "$v" = 15 ]; then FLAGS+=(-D LEGACY_UI_DEFAULT); fi
+            find ManiFlixWidgets ManiFlix/Shared -name '*.swift' -print0 | xargs -0 xcrun swiftc "${FLAGS[@]}" -module-name ManiFlixWidgets -application-extension
+            find ManiFlix -name '*.swift' -print0 | xargs -0 xcrun swiftc "${FLAGS[@]}" -module-name ManiFlix
+          done

@@ -43,6 +43,16 @@ struct CatalogSearchView: View {
                     .padding(.vertical, 50)
                 } else if visible.isEmpty {
                     if !hasSearched && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        NavigationLink(destination: ManiFlixMusicView()) {
+                            Label(prefs.tr("Nghe nhạc", "Music"), systemImage: "music.note.list")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(14)
+                                .adaptiveGlassCard(cornerRadius: 14, interactive: true)
+                                .padding(.horizontal, 16)
+                        }
+                        .buttonStyle(.plain)
+
                         NavigationLink(destination: UpcomingScheduleView()) {
                             HStack(spacing: 12) {
                                 ZStack {
