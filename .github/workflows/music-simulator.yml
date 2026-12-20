@@ -1,0 +1,21 @@
+name: Music on iPhone and iPad
+on:
+  push:
+    branches: [preview/shared-music]
+    paths: ['.github/scripts/music-smoke.sh', '.github/workflows/music-simulator.yml', 'ManiFlix/Music/Music.html', 'ManiFlix/Music/ManiFlixMusicView.swift']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash .github/scripts/music-smoke.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iOS-preview
+          path: Shots

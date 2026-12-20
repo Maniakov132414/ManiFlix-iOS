@@ -3,7 +3,7 @@ name: Build ManiFlix iOS IPAs
 on:
   push:
     branches: [ main, preview/shared-music ]
-    paths-ignore: ['AppleTV/**', '.github/workflows/build-tvos.yml']
+    paths-ignore: ['AppleTV/**', '.github/workflows/build-tvos.yml', '.github/scripts/music-smoke.sh', '.github/workflows/music-simulator.yml', '.github/workflows/build-ipa.yml']
   workflow_dispatch:
     inputs:
       runner:
