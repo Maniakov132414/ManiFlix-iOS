@@ -12,16 +12,17 @@ xcodebuild build -project ManiFlix.xcodeproj -scheme ManiFlix -configuration Deb
 echo "Built app. Waiting for boot"
 wait "$boot"
 app="$RUNNER_TEMP/BuildDuo/Build/Products/Debug-iphonesimulator/ManiFlix.app"
+xcrun simctl ui "$device" appearance dark
 xcrun simctl install "$device" "$app"
 capture(){
-  sleep 4
+  sleep 8
   local display=3
   if [[ "$1" == Outer ]]; then display=1; fi
   xcrun simctl io "$device" screenshot --display="$display" "Shots/$1.png"
 }
 .hinge/bin/hinge -t 15 open
 capture Home
-xcrun simctl launch "$device" bond.maniakov.maniflix -pref.hasCompletedLanguageSetup YES -pref.uiLanguage vi
+xcrun simctl launch "$device" bond.maniakov.maniflix -pref.hasCompletedLanguageSetup YES -pref.uiLanguage vi -pref.autoSeasonalIconEnabled NO -pref.themeMode dark
 sleep 18
 capture Discover
 .hinge/bin/hinge -t 15 close
