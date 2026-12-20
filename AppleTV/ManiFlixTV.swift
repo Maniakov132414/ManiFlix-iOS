@@ -75,7 +75,8 @@ private struct Headline: View {
                 Text("ManiFlix").font(.system(size: 38, weight: .bold, design: .rounded))
                     .tracking(-0.8)
             }.shadow(color: .black.opacity(0.34), radius: 6, y: 2)
-            Text(film.name).font(.system(size: compact ? 68 : 78, weight: .bold)).lineLimit(2).minimumScaleFactor(0.68)
+            Text(film.name).font(.system(size: compact ? 68 : 78, weight: .bold))
+                .lineLimit(2).minimumScaleFactor(compact ? 0.85 : 0.68)
             if let original = film.origin_name, original != film.name {
                 Text(original).font(.title3).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
             }
@@ -273,7 +274,11 @@ private struct FilmScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(.horizontal, 36).padding(.top, 16)
         }.task { await fetch() }
-        .fullScreenCover(item: $stream) { item in TVPlayer(url: item.url).ignoresSafeArea() }
+        .fullScreenCover(item: $stream) { item in
+            TVPlayer(url: item.url)
+                .ignoresSafeArea()
+                .onExitCommand { stream = nil }
+        }
     }
     private func episodeGrid(_ episodes: [Episode]) -> some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18), count: 8), alignment: .leading, spacing: 16) {

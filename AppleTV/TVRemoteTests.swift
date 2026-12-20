@@ -49,11 +49,17 @@ final class TVRemoteTests: XCTestCase {
             let result = app.descendants(matching: .any).matching(
                 NSPredicate(format: "identifier == 'video-playing' OR identifier BEGINSWITH 'player-error-'")
             ).firstMatch
-            XCTAssertTrue(result.waitForExistence(timeout: 50))
+            XCTAssertTrue(result.waitForExistence(timeout: 50), "AVKit never reported a frame or an error")
             XCTAssertEqual(result.identifier, "video-playing")
+            // Let the initial AVKit transport controls hide before sending Back.
+            sleep(7)
             remote.press(.menu)
-            XCTAssertTrue(result.waitForNonExistence(timeout: 10))
-            XCTAssertTrue(save.waitForExistence(timeout: 10))
+            if !result.waitForNonExistence(timeout: 3) {
+                // An open AVKit controls overlay consumes Back before the player does.
+                remote.press(.menu)
+            }
+            XCTAssertTrue(result.waitForNonExistence(timeout: 10), "Back did not close the video")
+            XCTAssertTrue(save.waitForExistence(timeout: 10), "Detail screen not restored after playback")
             // AVKit dismisses asynchronously. Wait until focus is back on the detail screen.
             for _ in 0..<6 {
                 sleep(1)
@@ -61,6 +67,6 @@ final class TVRemoteTests: XCTestCase {
             }
         }
         remote.press(.menu)
-        XCTAssertTrue(posters.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(posters.firstMatch.waitForExistence(timeout: 10), "Back did not restore the catalog")
     }
 }
