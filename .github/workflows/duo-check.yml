@@ -1,0 +1,43 @@
+name: iPhone Duo catalog and live audio
+on:
+  push:
+    branches: [preview/duo-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: xcode-27
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: artemnovichkov/hinge
+          ref: 06cb720276281da7f1aadd3874acb0d0ae5eb2b5
+          path: .hinge
+          persist-credentials: false
+      - name: Check iOS toolchain
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$XCODE_APP" ] && [[ "$(xcrun --sdk iphoneos --show-sdk-version)" != 27.* ]]; then
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          fi
+          xcodebuild -version
+          swift --version
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+            echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+            unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+            export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
+            echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+          fi
+          xcodegen --version
+
+      - run: bash .github/scripts/duo-check.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Duo-catalog
+          path: Shots
