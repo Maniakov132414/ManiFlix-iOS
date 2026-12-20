@@ -11,7 +11,7 @@ struct ManiFlixTV: App {
 }
 
 private enum SectionTV: String, CaseIterable {
-    case discover = "Khám phá", movies = "Phim lẻ", series = "Phim bộ", anime = "Hoạt hình", saved = "Tủ phim", search = "Tìm kiếm"
+    case discover = "Khám phá", movies = "Phim lẻ", series = "Phim bộ", anime = "Hoạt hình", saved = "Tủ phim", search = "Tìm"
     var symbol: String {
         switch self {
         case .discover: return "sparkles.tv"
@@ -202,17 +202,26 @@ private struct FilmScreen: View {
         (detail?.episodes ?? []).filter { $0.server_data.contains { Library.stream($0.link_m3u8) != nil } }
     }
     private var pinned: Bool { saved.contains { $0.slug == film.slug } }
+    private var firstURL: URL? {
+        guard sources.indices.contains(source) else { return nil }
+        return sources[source].server_data.compactMap { Library.stream($0.link_m3u8) }.first
+    }
     var body: some View {
         ZStack {
             SceneArt(film: detail?.movie ?? film)
             ScrollView {
-                VStack(alignment: .leading, spacing: 36) {
+                VStack(alignment: .leading, spacing: 24) {
                     Headline(film: detail?.movie ?? film)
                     if let content = detail?.movie.content {
                         Text(content.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression))
-                            .lineLimit(4).frame(maxWidth: 1150, alignment: .leading)
+                            .font(.system(size: 31)).lineLimit(3).frame(maxWidth: 1150, alignment: .leading)
                     }
                     HStack(spacing: 35) {
+                        if let url = firstURL {
+                            Button { stream = Stream(url: url) } label: {
+                                Label("Xem ngay", systemImage: "play.fill")
+                            }.accessibilityIdentifier("play-first")
+                        }
                         Button {
                             if pinned { saved.removeAll { $0.slug == film.slug } }
                             else { saved.insert(film, at: 0) }
@@ -241,7 +250,7 @@ private struct FilmScreen: View {
                             }.padding(24)
                         }
                     } else if detail != nil { Text("Chưa có tập phát được trên Apple TV.") }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(36).padding(.top, 50)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 36).padding(.vertical, 28)
             }
         }.task { await fetch() }
         .fullScreenCover(item: $stream) { item in TVPlayer(url: item.url).ignoresSafeArea() }

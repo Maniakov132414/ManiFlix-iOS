@@ -24,6 +24,9 @@ final class TVRemoteTests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 12))
         sleep(8)
         capture("Detail")
+        let play = app.buttons["play-first"]
+        XCTAssertTrue(play.waitForExistence(timeout: 15))
+        if play.hasFocus { remote.press(.right) }
         XCTAssertTrue(save.hasFocus)
         remote.press(.select)
         XCTAssertTrue(app.buttons["remove-saved"].waitForExistence(timeout: 5))
