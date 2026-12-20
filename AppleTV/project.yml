@@ -23,3 +23,22 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.entertainment
         ASSETCATALOG_COMPILER_APPICON_NAME: App Icon & Top Shelf Image
         TARGETED_DEVICE_FAMILY: "3"
+  TVRemoteTests:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources: [TVRemoteTests.swift]
+    dependencies:
+      - target: ManiFlixTV
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: bond.maniakov.maniflix.tv.tests
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: ManiFlixTV
+schemes:
+  ManiFlixTV:
+    build:
+      targets:
+        ManiFlixTV: all
+    test:
+      targets: [TVRemoteTests]

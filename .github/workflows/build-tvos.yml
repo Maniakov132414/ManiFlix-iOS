@@ -63,8 +63,21 @@ jobs:
           xcrun simctl io "$tv" screenshot Home.png
           sleep 12
           xcrun simctl io "$tv" screenshot Loaded.png
+          echo "SIM_TV=$tv" >> "$GITHUB_ENV"
+      - name: Check remote navigation and saved films
+        run: |
+          xcodebuild -quiet test -scheme ManiFlixTV -destination "platform=tvOS Simulator,id=$SIM_TV" -derivedDataPath Build -parallel-testing-enabled NO -resultBundlePath Remote.xcresult
+      - name: Collect UI previews
+        if: always()
+        run: |
+          if [ -d Remote.xcresult ]; then
+            xcrun xcresulttool export attachments --path Remote.xcresult --output-path Shots
+          fi
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: TV-Preview
-          path: AppleTV/*.png
+          path: |
+            AppleTV/*.png
+            AppleTV/Shots/*
           if-no-files-found: error

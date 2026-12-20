@@ -123,6 +123,8 @@ private struct Catalog: View {
                                 }
                                 .buttonStyle(.card).focused($focus, equals: item.slug)
                                 .accessibilityLabel(item.name)
+                                .accessibilityIdentifier("poster-" + item.slug)
+                                .accessibilityLabel(item.name)
                             }
                             if more && section != .saved {
                                 Button("Xem thêm") { Task { await load(page + 1, term: text) } }
@@ -215,6 +217,7 @@ private struct FilmScreen: View {
                             if pinned { saved.removeAll { $0.slug == film.slug } }
                             else { saved.insert(film, at: 0) }
                         } label: { Label(pinned ? "Đã lưu" : "Lưu vào tủ", systemImage: pinned ? "checkmark" : "plus") }
+                        .accessibilityIdentifier(pinned ? "remove-saved" : "save-film")
                         if failed { Button("Thử tải lại") { Task { await fetch() } } }
                         else if detail == nil { ProgressView() }
                     }
@@ -238,7 +241,7 @@ private struct FilmScreen: View {
                             }.padding(24)
                         }
                     } else if detail != nil { Text("Chưa có tập phát được trên Apple TV.") }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(36)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(36).padding(.top, 50)
             }
         }.task { await fetch() }
         .fullScreenCover(item: $stream) { item in TVPlayer(url: item.url).ignoresSafeArea() }
