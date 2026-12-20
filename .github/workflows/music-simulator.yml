@@ -10,12 +10,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [iPhone, iPad]
-    runs-on: macos-15
+        device: [iPhone, iPad, iPhone-Duo]
+    runs-on: xcode-27
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
+      - if: matrix.device == 'iPhone-Duo'
+        uses: actions/checkout@v4
+        with:
+          repository: artemnovichkov/hinge
+          ref: 06cb720276281da7f1aadd3874acb0d0ae5eb2b5
+          path: .hinge
           persist-credentials: false
       - run: bash .github/scripts/music-smoke.sh ${{ matrix.device }}
       - if: always()

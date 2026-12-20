@@ -5,11 +5,14 @@ import MediaPlayer
 import UniformTypeIdentifiers
 
 enum OrientationController {
-    static var isLargeScreenDevice: Bool {
-        UIDevice.current.userInterfaceIdiom == .pad || min(UIScreen.main.bounds.width, UIScreen.main.bounds.height) >= 600
+    static var supportsAdaptiveOrientation: Bool {
+        // A compact window can expand to the inner display or enter Split View
+        // without restarting the app. Keep the orientation mask flexible.
+        if #available(iOS 27.0, *) { return true }
+        return UIDevice.current.userInterfaceIdiom == .pad
     }
 
-    static var allowedMask: UIInterfaceOrientationMask = isLargeScreenDevice ? .all : .portrait
+    static var allowedMask: UIInterfaceOrientationMask = supportsAdaptiveOrientation ? .all : .portrait
 
     @available(iOS 16.0, *)
     private static func notifyAllControllers(in windowScene: UIWindowScene) {
@@ -23,7 +26,7 @@ enum OrientationController {
     }
 
     static func setPlayerLandscape(_ landscape: Bool) {
-        if !landscape && isLargeScreenDevice {
+        if !landscape && supportsAdaptiveOrientation {
             allowedMask = .all
             if #available(iOS 16.0, *) {
                 for scene in UIApplication.shared.connectedScenes {
@@ -59,7 +62,7 @@ enum OrientationController {
     }
 
     static func forcePortrait() {
-        if isLargeScreenDevice {
+        if supportsAdaptiveOrientation {
             allowedMask = .all
             if #available(iOS 16.0, *) {
                 for scene in UIApplication.shared.connectedScenes {

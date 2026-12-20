@@ -36,12 +36,33 @@ python3 - <<'PY'
 from pathlib import Path
 p=Path("Preview.app/Music.html")
 s=p.read_text().replace("openMusic();\n</script>", """openMusic();
+// Use a PCM fixture only in the test bundle. Exercise WebKit playback,
+ // seek, pause, fold, process death and resume independently of the music CDN.
+const samples=90*8000, pcm=new ArrayBuffer(44+samples*2),v=new DataView(pcm);
+const tag=(at,s)=>[...s].forEach((c,i)=>v.setUint8(at+i,c.charCodeAt(0)));
+tag(0,'RIFF');v.setUint32(4,pcm.byteLength-8,true);tag(8,'WAVEfmt ');
+for(const [i,n] of [[16,16],[24,8000],[28,16000],[40,pcm.byteLength-44]])v.setUint32(i,n,true);
+for(const [i,n] of [[20,1],[22,1],[32,2],[34,16]])v.setUint16(i,n,true);
+tag(36,'data');
+const fixture=URL.createObjectURL(new Blob([pcm],{type:'audio/wav'}));
+const src=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'src');
+Object.defineProperty(HTMLAudioElement.prototype,'src',{get:src.get,set(url){
+ src.set.call(this,String(url).startsWith('/api/music/audio?')?fixture:url)
+}});
 const timer = setInterval(()=>{
  const root=document.querySelector('#mfMusicRoot').shadowRoot;
  const b=root.querySelector('.track .song');
- if(!b)return;
+ if(!b && root.querySelector('#compact').hidden)return;
  clearInterval(timer);
- if(!root.querySelector('#compact').hidden)return;
+ if(!root.querySelector('#compact').hidden){
+   const old=root.querySelector('#songAudio');
+   const check=setInterval(()=>{
+    if(old.readyState<2 || old.seeking)return;
+    clearInterval(check);
+    window.webkit.messageHandlers.smoke.postMessage([old.currentTime,old.paused]);
+   },150);
+   return;
+ }
  b.click();
  let moved=false;
  const playing=setInterval(()=>{
@@ -58,28 +79,73 @@ const timer = setInterval(()=>{
 setTimeout(()=>{if(!window.mfSaved)document.querySelector('#mfMusicRoot').shadowRoot.querySelector('#fullMic').click()},43000);
 setTimeout(()=>{if(!window.mfSaved)document.querySelector('#mfMusicRoot').shadowRoot.querySelector('#closeLyrics').click()},78000);
 </script>""")
+pre=s.index('// Use a PCM fixture')
+end=s.index('const timer = setInterval',pre)
+test=s[pre:end]
+s=s[:pre]+s[end:]
+s=s.replace('  restoreSession();', '  {\n'+test+'  }\n  restoreSession();')
+assert s.index('const fixture=')<s.index('  restoreSession();')
 p.write_text(s)
 PY
+# Listen to the actual media clock after relaunch, not just preferences.
+python3 - <<'PY'
+from pathlib import Path
+p=Path("ManiFlix/Music/ManiFlixMusicView.swift")
+s=p.read_text().replace('scripts.add(self, name: "musicSnapshot")','scripts.add(self, name: "musicSnapshot")\n        scripts.add(self, name: "smoke")')
+s=s.replace('guard message.frameInfo.isMainFrame,','''
+        if message.name == "smoke", let values = message.body as? [Any] {
+            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("resume.json")
+            try? JSONSerialization.data(withJSONObject: values).write(to: url)
+            return
+        }
+        guard message.frameInfo.isMainFrame,''')
+Path("MusicPreview.swift").write_text(s)
+PY
 sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
-xcrun --sdk iphonesimulator swiftc -parse-as-library -target "$(uname -m)-apple-ios17.0-simulator" -sdk "$sdk" Preview.swift ManiFlix/Music/ManiFlixMusicView.swift -o Preview.app/Preview
+xcrun --sdk iphonesimulator swiftc -parse-as-library -target "$(uname -m)-apple-ios17.0-simulator" -sdk "$sdk" Preview.swift MusicPreview.swift -o Preview.app/Preview
 codesign -s - --force Preview.app
 for type in "$1"; do
- device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for k,ds in sorted(json.load(sys.stdin)["devices"].items(), reverse=True) if "iOS" in k for d in ds if d["name"].startswith(sys.argv[1]) and "mini" not in d["name"]))' "$type")
+ model="${type/-/ }"
+ device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for k,ds in sorted(json.load(sys.stdin)["devices"].items(), reverse=True) if "iOS" in k for d in ds if d["name"].startswith(sys.argv[1]) and "mini" not in d["name"] and ("Duo" in d["name"])==("Duo" in sys.argv[1])))' "$model")
  echo "Booting $type on $device"
  xcrun simctl boot "$device" || true
  for attempt in $(seq 1 80); do
    if xcrun simctl getenv "$device" HOME >/dev/null 2>&1; then break; fi
    sleep 2
  done
- sleep 12
+ xcrun simctl bootstatus "$device" -b
+ sleep 5
+ capture() {
+   if [[ "$type" == iPhone-Duo ]]; then
+     .hinge/bin/hinge screenshot "Shots/$type-$1.png"
+   else
+     xcrun simctl io "$device" screenshot "Shots/$type-$1.png"
+   fi
+ }
+ if [[ "$type" == iPhone-Duo ]]; then
+   export HINGE_DEVICE="$device"
+   .hinge/bin/hinge close
+   sleep 3
+   capture system
+ fi
  xcrun simctl install "$device" Preview.app
  xcrun simctl launch "$device" bond.maniakov.musicpreview
- sleep 7
- xcrun simctl io "$device" screenshot "Shots/$type-cover.png"
- sleep 34
- xcrun simctl io "$device" screenshot "Shots/$type-lyrics.png"
- sleep 32
- xcrun simctl io "$device" screenshot "Shots/$type-mini.png"
+ sleep 20
+ capture cover
+ if [[ "$type" == iPhone-Duo ]]; then
+   .hinge/bin/hinge open
+   sleep 5
+   capture inside
+ fi
+ sleep 24
+ capture lyrics
+ if [[ "$type" == iPhone-Duo ]]; then
+   .hinge/bin/hinge close
+   sleep 4
+   capture folded
+ fi
+ sleep 33
+ capture mini
  data=$(xcrun simctl get_app_container "$device" bond.maniakov.musicpreview data)
  python3 - "$data" <<'PY'
 import plistlib,json,sys,pathlib
@@ -90,8 +156,8 @@ pathlib.Path('position').write_text(str(state["seconds"]))
 PY
  xcrun simctl terminate "$device" bond.maniakov.musicpreview
  xcrun simctl launch "$device" bond.maniakov.musicpreview
- sleep 5
- xcrun simctl io "$device" screenshot "Shots/$type-restored.png"
+ sleep 9
+ capture restored
  data=$(xcrun simctl get_app_container "$device" bond.maniakov.musicpreview data)
  python3 - "$data" <<'PY'
 import plistlib,json,sys,pathlib
@@ -99,6 +165,9 @@ p=pathlib.Path(sys.argv[1])/'Library/Preferences/bond.maniakov.musicpreview.plis
 state=json.loads(plistlib.loads(p.read_bytes())["mf.music.snapshot.v1"])
 assert state["current"]["id"] in [t["id"] for t in state["queue"]]
 print("Saved position",state["seconds"])
+playhead,paused=json.loads((pathlib.Path(sys.argv[1])/"Documents/resume.json").read_text())
+print("WebKit clock",playhead,"paused",paused)
+assert paused and abs(playhead-state["seconds"])<1
 assert 37.9 <= state["seconds"] and abs(float(pathlib.Path("position").read_text())-state["seconds"])<1
 PY
  xcrun simctl shutdown "$device"
