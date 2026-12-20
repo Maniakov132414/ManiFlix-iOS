@@ -13,22 +13,21 @@ func color(_ rgb: Int, _ alpha: CGFloat = 1) -> NSColor {
     NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
             blue: CGFloat(rgb & 255) / 255, alpha: alpha)
 }
-func mark(_ frame: NSRect) {
-    NSGraphicsContext.saveGraphicsState()
-    defer { NSGraphicsContext.restoreGraphicsState() }
-    let context = NSGraphicsContext.current!.cgContext
+func mark(_ context: CGContext, _ frame: NSRect) {
+    context.saveGState()
+    defer { context.restoreGState() }
     context.translateBy(x: frame.minX, y: frame.minY)
     context.scaleBy(x: frame.width/120, y: frame.height/100)
     func glass(_ shape: NSBezierPath, _ shades: [Int]) {
         NSGradient(colors: shades.map { color($0) })!.draw(in: shape, angle: 70)
-        NSGraphicsContext.saveGraphicsState()
+        context.saveGState()
         shape.addClip()
         let stroke = NSGradient(colors: [color(0xffffff, 0.22),color(0xffffff, 0.02),color(0xffffff, 0.85)])!
         let edge = shape.cgPath.copy(strokingWithWidth: 2.8, lineCap: .round, lineJoin: .round, miterLimit: 2)
         context.addPath(edge)
         context.clip()
         stroke.draw(in: shape.bounds, angle: 100)
-        NSGraphicsContext.restoreGraphicsState()
+        context.restoreGState()
     }
     for offset in [CGFloat(3), CGFloat(41)] {
         let bar = NSBezierPath(roundedRect: NSRect(x: offset, y: 3, width: 22, height: 94), xRadius: 11, yRadius: 11)
@@ -50,13 +49,14 @@ func render(_ directory: String, width: Int, height: Int, layer: String) throws 
     var images = [[String:String]]()
     for scale in [1,2] {
         let alpha = layer == "Front" || layer == "Mark"
-        let pixels = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width*scale, pixelsHigh: height*scale,
-                                     bitsPerSample: 8, samplesPerPixel: alpha ? 4 : 3,
-                                     hasAlpha: alpha, isPlanar: false, colorSpaceName: .deviceRGB,
-                                     bytesPerRow: 0, bitsPerPixel: 0)!
+        let alphaType: CGImageAlphaInfo = alpha ? .premultipliedLast : .noneSkipLast
+        let ctx = CGContext(data: nil, width: width*scale, height: height*scale, bitsPerComponent: 8,
+                            bytesPerRow: width*scale*4, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: alphaType.rawValue)!
         let w = CGFloat(width*scale), h = CGFloat(height*scale)
         NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: pixels)
+        let graphics = NSGraphicsContext(cgContext: ctx, flipped: false)
+        NSGraphicsContext.current = graphics
         let rect = NSRect(x: 0, y: 0, width: w, height: h)
         if !alpha {
             NSGradient(colors: [color(0x314058),color(0x0d1120),color(0x190d1b)])!.draw(in: rect, angle: -56)
@@ -64,17 +64,18 @@ func render(_ directory: String, width: Int, height: Int, layer: String) throws 
                 fromCenter:NSPoint(x:w*0.75,y:h*0.53),radius:0,
                 toCenter:NSPoint(x:w*0.75,y:h*0.53),radius:h*0.69,options:[])
         } else {
-            NSGraphicsContext.current!.cgContext.clear(rect)
+            ctx.clear(rect)
         }
-        if layer == "Mark" { mark(rect) }
-        if layer == "Front" { mark(NSRect(x:w/2-h*0.36,y:h*0.20,width:h*0.72,height:h*0.60)) }
+        if layer == "Mark" { mark(ctx,rect) }
+        if layer == "Front" { mark(ctx,NSRect(x:w/2-h*0.36,y:h*0.20,width:h*0.72,height:h*0.60)) }
         if layer == "Shelf" {
             let word = NSAttributedString(string:"ManiFlix",attributes:[.font:NSFont.systemFont(ofSize:h*0.30,weight:.bold),.foregroundColor:NSColor.white])
             let x = (w - word.size().width - h*0.51)/2
-            mark(NSRect(x:x,y:h*0.32,width:h*0.432,height:h*0.36))
+            mark(ctx,NSRect(x:x,y:h*0.32,width:h*0.432,height:h*0.36))
             word.draw(at:NSPoint(x:x+h*0.51,y:(h-word.size().height)/2))
         }
         NSGraphicsContext.restoreGraphicsState()
+        let pixels = NSBitmapImageRep(cgImage: ctx.makeImage()!)
         let name = "mark-\(scale).png"
         images.append(["idiom":"tv","filename":name,"scale":"\(scale)x"])
         try contents(directory, ["images":images])
