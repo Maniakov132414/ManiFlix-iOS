@@ -53,8 +53,14 @@ sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
 xcrun --sdk iphonesimulator swiftc -parse-as-library -target "$(uname -m)-apple-ios17.0-simulator" -sdk "$sdk" Preview.swift ManiFlix/Music/ManiFlixMusicView.swift -o Preview.app/Preview
 codesign -s - --force Preview.app
 for type in iPhone iPad; do
- device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for k,ds in reversed(list(json.load(sys.stdin)["devices"].items())) if "iOS" in k for d in ds if d["name"].startswith(sys.argv[1])))' "$type")
- xcrun simctl bootstatus "$device" -b
+ device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for k,ds in sorted(json.load(sys.stdin)["devices"].items(), reverse=True) if "iOS" in k for d in ds if d["name"].startswith(sys.argv[1]) and "mini" not in d["name"]))' "$type")
+ echo "Booting $type on $device"
+ xcrun simctl boot "$device" || true
+ for attempt in $(seq 1 80); do
+   if xcrun simctl getenv "$device" HOME >/dev/null 2>&1; then break; fi
+   sleep 2
+ done
+ sleep 12
  xcrun simctl install "$device" Preview.app
  xcrun simctl launch "$device" bond.maniakov.musicpreview
  sleep 7

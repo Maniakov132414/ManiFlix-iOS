@@ -1,7 +1,10 @@
 <!doctype html><html lang="vi"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="preconnect" href="https://itunes.apple.com">
-<style>html,body{background:#0b0b10;margin:0;color-scheme:dark}html.mf-lyrics-open{overflow:hidden}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
+<style>body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;max-width:1280px;padding:20px 16px!important;margin:0 auto!important;box-sizing:border-box}
+@media(max-width:768px){body{padding:14px 10px!important}}
+html,body{background:#0b0b10;margin:0;color-scheme:dark}html.mf-lyrics-open{overflow:hidden}
 html.mf-audio-on{padding-bottom:95px}</style></head><body><div id="mfMusicRoot"></div>
 <template id="mfMusicTpl"><style>
 *{box-sizing:border-box}
@@ -1122,6 +1125,65 @@ function startManiFlixMusic(root) {
         note.textContent=tr('Nhấn phát để tiếp tục.','Press play to resume.');
     });
   }
+// Some gateways return 502 for an open-ended range. Share one bounded
+  // recovery between playback and analysis, isolated to the active pair.
+  const recoveries=new Map();
+  function rangedRecording(url){
+    if(recoveries.has(url))return recoveries.get(url).promise;
+    const controller=new AbortController();
+    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(36000)]);
+    const key={controller};
+    const size=512*1024;
+    let length=0,type='',tag='';
+    async function part(offset){
+      const end=length?Math.min(length-1,offset+size-1):size-1;
+      const headers={Range:'bytes='+offset+'-'+end};
+      if(tag)headers['If-Range']=tag;
+      const r=await fetch(url,{headers,signal});
+      const match=/^bytes (\d+)-(\d+)\/(\d+)$/.exec(r.headers.get('content-range')||'');
+      const mime=(r.headers.get('content-type')||'').split(';')[0];
+      const etag=r.headers.get('etag');
+      if(r.status!==206||!match||+match[1]!==offset||+match[2]!==Math.min(+match[3]-1,end)||
+         +match[3]>24*1024*1024||!mime.startsWith('audio/')||
+         (offset&&(length!==+match[3]||type!==mime||(tag&&tag!==etag)))){
+        r.body?.cancel().catch(()=>{});throw Error('Unexpected recording range');
+      }
+      if(!offset){length=+match[3];type=mime;tag=etag?.startsWith('"')?etag:''}
+      const chunk=await r.blob();
+      if(chunk.size!==+match[2]-offset+1)throw Error('Incomplete recording range');
+      return chunk;
+    }
+    key.promise=(async()=>{
+      const chunks=[await part(0)];
+      let pos=size;
+      async function read(){
+        while(pos<length){const offset=pos;pos+=size;chunks[offset/size]=await part(offset)}
+      }
+      await Promise.all([read(),read(),read()]);
+      return new Blob(chunks,{type});
+    })().catch(e=>{
+      if(recoveries.get(url)===key)recoveries.delete(url);
+      controller.abort();throw e;
+    });
+    recoveries.set(url,key);
+    while(recoveries.size>2){
+      const oldest=recoveries.keys().next().value;
+      recoveries.get(oldest).controller.abort();recoveries.delete(oldest);
+    }
+    return key.promise;
+  }
+  function retryRange(a,valid){
+    const url=a.getAttribute('src');
+    if(!url?.startsWith('/api/music/audio?id='))return Promise.reject();
+    return rangedRecording(url).then(blob=>{
+      if(!valid()||a.getAttribute('src')!==url)return;
+      releaseBlob(a);
+      a._mixURL=URL.createObjectURL(blob);
+      a.src=a._mixURL;
+      a.load();
+    });
+  }
+
   let retriedAudio=0;
   function wireAudio(a){
   for(const ev of ['timeupdate','pause','playing','durationchange','seeked','ended']){
@@ -1150,7 +1212,8 @@ function startManiFlixMusic(root) {
       const token=epoch;
       if(a.currentTime>0)checkpoint={seconds:a.currentTime,play:checkpoint.play};
       note.textContent=tr('Đang kết nối lại…','Reconnecting…');
-      setTimeout(()=>{if(token===epoch&&clock===a&&mode==='song'&&a.hasAttribute('src'))a.load()},retriedAudio===1?1100:3200);
+      const valid=()=>token===epoch&&clock===a&&mode==='song';
+      retryRange(a,valid).catch(()=>{if(valid())a.load()});
       return;
     }
     const item=record(current);delete item.audio;delete item.checked;dropAudio();noSong();
@@ -3676,7 +3739,11 @@ function tailTransition(a,b,earliest){
     const saved=await savedAnalysis(key);
     signal.throwIfAborted();
     if(saved){if(deck&&!deck.audio.hasAttribute('src'))deck.audio.src=url;return saved}
-    let res=await fetch(url,{signal,priority:'low'});
+    let res=recoveries.has(url)?new Response(await rangedRecording(url)):await fetch(url,{signal,priority:'low'});
+    if(res.status===502||res.status===504){
+      res.body?.cancel().catch(()=>{});
+      res=new Response(await rangedRecording(url));
+    }
     for(const wait of [1100,3200]){
       if(![404,502,503,504].includes(res.status))break;
       await res.body?.cancel().catch(()=>{});
@@ -3812,6 +3879,7 @@ function tailTransition(a,b,earliest){
     const job=new AbortController(),audio=new Audio(),from=current;
     const deck=standby={t,job,audio,scanning:true};updateMixInfo();
     audio.preload=navigator.connection?.saveData?'metadata':'auto';
+    audio.onerror=()=>{if(standby===deck)retryRange(audio,()=>standby===deck).catch(()=>{})};
     const rec=record(t),url='/api/music/audio?id='+encodeURIComponent(t.id);
     // Load MV metadata independently. It is never on the critical audio path.
     if(!rec.checked||rec.checked<Date.now()){
@@ -4263,6 +4331,8 @@ function tailTransition(a,b,earliest){
     snowLayer();
     letters=[];lyricExit?.cancel();lyricEnter?.cancel();lyricExit=null;lyricTrackId=null;
     block.inert=false;block.replaceChildren();block.hidden=true;
+    for(const x of recoveries.values())x.controller.abort();
+    recoveries.clear();
     current=null;saveSession();musicAddress();drawTranslation(null);pruneCues();lines=[];line=-1;markTrack();
     document.documentElement.classList.remove('mf-lyrics-open');
   }
