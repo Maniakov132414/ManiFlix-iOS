@@ -191,6 +191,23 @@ private struct Stream: Identifiable {
     let id = UUID()
 }
 
+private struct EpisodeStyle: ButtonStyle {
+    @Environment(\.isFocused) private var focused
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 30, weight: .semibold, design: .rounded))
+            .lineLimit(1).minimumScaleFactor(0.68)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: 74)
+            .foregroundStyle(focused ? Color.black : Color.white)
+            .background(focused ? Color.white : Color.white.opacity(0.13),
+                        in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+            .scaleEffect(configuration.isPressed ? 0.97 : focused ? 1.07 : 1)
+            .animation(.easeOut(duration: 0.16), value: focused)
+    }
+}
+
 private struct FilmScreen: View {
     let film: Film
     @Binding var saved: [Film]
@@ -230,26 +247,28 @@ private struct FilmScreen: View {
                         if failed { Button("Thử tải lại") { Task { await fetch() } } }
                         else if detail == nil { ProgressView() }
                     }
-                    if !sources.isEmpty {
+                    if sources.count > 1 {
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 35) {
+                            HStack(spacing: 24) {
                                 ForEach(sources.indices, id: \.self) { index in
                                     Button((source == index ? "✓  " : "") + (sources[index].server_name ?? "Nguồn \(index + 1)")) { source = index }
                                 }
-                            }.padding(24)
+                            }.padding(.vertical, 12).padding(.horizontal, 14)
                         }
-                        if sources.indices.contains(source) {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 35)], spacing: 38) {
-                                ForEach(Array(sources[source].server_data.enumerated()), id: \.offset) { index, episode in
-                                    if let url = Library.stream(episode.link_m3u8) {
-                                        Button { stream = Stream(url: url) } label: {
-                                            Label(episode.name ?? "Tập \(index + 1)", systemImage: "play.fill").lineLimit(1)
-                                        }
-                                    }
+                    }
+                    if sources.indices.contains(source), sources[source].server_data.count > 1 {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 173), spacing: 18)], alignment: .leading, spacing: 16) {
+                            ForEach(Array(sources[source].server_data.enumerated()), id: \.offset) { index, episode in
+                                if let url = Library.stream(episode.link_m3u8) {
+                                    let title = episode.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                                    Button(title.isEmpty ? "Tập \(index + 1)" : title) {
+                                        stream = Stream(url: url)
+                                    }.buttonStyle(EpisodeStyle())
+                                        .accessibilityIdentifier("episode-\(index)")
                                 }
-                            }.padding(24)
-                        }
-                    } else if detail != nil { Text("Chưa có tập phát được trên Apple TV.") }
+                            }
+                        }.padding(.horizontal, 12).padding(.vertical, 6)
+                    } else if sources.isEmpty && detail != nil { Text("Chưa có tập phát được trên Apple TV.") }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 36).padding(.vertical, 28)
             }
         }.task { await fetch() }

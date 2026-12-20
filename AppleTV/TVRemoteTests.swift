@@ -32,6 +32,17 @@ final class TVRemoteTests: XCTestCase {
         XCTAssertTrue(app.buttons["remove-saved"].waitForExistence(timeout: 5))
         remote.press(.select)
         XCTAssertTrue(save.waitForExistence(timeout: 5))
+        let episodes = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'episode-'"))
+        if episodes.firstMatch.exists {
+            for _ in 0..<3 {
+                remote.press(.down)
+                if episodes.allElementsBoundByIndex.contains(where: { $0.hasFocus }) { break }
+            }
+            XCTAssertTrue(episodes.allElementsBoundByIndex.contains(where: { $0.hasFocus }))
+            remote.press(.right)
+            sleep(1)
+            capture("Episodes")
+        }
         remote.press(.menu)
         XCTAssertTrue(posters.firstMatch.waitForExistence(timeout: 10))
     }
