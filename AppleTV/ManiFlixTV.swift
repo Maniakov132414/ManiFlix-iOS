@@ -287,6 +287,26 @@ private struct TVPlayer: UIViewControllerRepresentable {
         let controller = AVPlayerViewController()
         controller.player = AVPlayer(url: url)
         controller.player?.play()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-verifyPlayback") {
+            Task { @MainActor [weak controller] in
+                for _ in 0..<90 {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    guard let controller, let player = controller.player else { return }
+                    if player.currentTime().seconds >= 2 && controller.isReadyForDisplay {
+                        controller.view.isAccessibilityElement = true
+                        controller.view.accessibilityIdentifier = "video-playing"
+                        return
+                    }
+                    if let error = player.currentItem?.error as NSError? {
+                        controller.view.isAccessibilityElement = true
+                        controller.view.accessibilityIdentifier = "player-error-\(error.domain)-\(error.code)"
+                        return
+                    }
+                }
+            }
+        }
+        #endif
         return controller
     }
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {}

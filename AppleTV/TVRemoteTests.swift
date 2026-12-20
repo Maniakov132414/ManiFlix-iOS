@@ -11,6 +11,7 @@ final class TVRemoteTests: XCTestCase {
     func testOpenAndSave() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments += ["-verifyPlayback"]
         app.launch()
         let remote = XCUIRemote.shared
         let posters = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'poster-'"))
@@ -42,6 +43,14 @@ final class TVRemoteTests: XCTestCase {
             remote.press(.right)
             sleep(1)
             capture("Episodes")
+            remote.press(.select)
+            let result = app.descendants(matching: .any).matching(
+                NSPredicate(format: "identifier == 'video-playing' OR identifier BEGINSWITH 'player-error-'")
+            ).firstMatch
+            XCTAssertTrue(result.waitForExistence(timeout: 50))
+            XCTAssertEqual(result.identifier, "video-playing")
+            remote.press(.menu)
+            XCTAssertTrue(save.waitForExistence(timeout: 10))
         }
         remote.press(.menu)
         XCTAssertTrue(posters.firstMatch.waitForExistence(timeout: 10))
