@@ -45,11 +45,96 @@ private final class Deck: ObservableObject {
         }
     }
 
+    // Keep the normal AVPlayer stream on healthy routes. Some origins can
+    // only deliver a finite byte range, in which case use a temporary file.
+    private var recovery: Task<Void, Never>?
+    private var temporary: URL?
+    private var started = Date()
+    private var attempted = false
+
+    func checkPlayback() {
+        guard let item = player.currentItem, playing else { return }
+        if item.status == .failed || (item.status == .unknown && Date().timeIntervalSince(started) > 7) {
+            recover(item)
+        }
+    }
+
+    func recover(_ source: Any?) {
+        guard let item = source as? AVPlayerItem, item === player.currentItem,
+              let track = state.current, recovery == nil else { return }
+        if attempted {
+            failed = true
+            playing = false
+            return
+        }
+        attempted = true
+        let offset = state.seconds
+        recovery = Task {
+            do {
+                let file = try await Self.boundedDownload(track.id)
+                guard !Task.isCancelled, item === player.currentItem else {
+                    try? FileManager.default.removeItem(at: file)
+                    return
+                }
+                temporary = file
+                recovery = nil
+                started = Date()
+                attach(AVPlayerItem(url: file), at: offset)
+                if playing { player.play() }
+            } catch {
+                if !Task.isCancelled {
+                    recovery = nil
+                    failed = true
+                    playing = false
+                }
+            }
+        }
+    }
+
+    private nonisolated static func boundedDownload(_ id: String) async throws -> URL {
+        guard Int64(id) != nil, let url = URL(string: "https://phim.maniakov.bond/api/music/audio?id=apple%3A" + id) else { throw URLError(.badURL) }
+        let stride = 524288
+        func part(_ offset: Int, _ length: Int?) async throws -> (Data, Int) {
+            try Task.checkCancellation()
+            var request = URLRequest(url: url, timeoutInterval: 12)
+            let end = min(offset + stride, length ?? stride) - 1
+            request.setValue("bytes=\(offset)-\(end)", forHTTPHeaderField: "Range")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 206,
+                  http.mimeType?.hasPrefix("audio/") == true,
+                  let range = http.value(forHTTPHeaderField: "Content-Range"),
+                  let total = Int(range.split(separator: "/").last ?? "0"),
+                  total > 0, total <= 24 * 1024 * 1024, length == nil || total == length,
+                  data.count == min(end + 1, total) - offset,
+                  range == "bytes \(offset)-\(offset + data.count - 1)/\(total)" else { throw URLError(.badServerResponse) }
+            return (data, total)
+        }
+        let (first, length) = try await part(0, nil)
+        var recording = first
+        while recording.count < length {
+            try Task.checkCancellation()
+            let base = recording.count
+            async let one = part(base, length)
+            if base + stride < length {
+                async let two = part(base + stride, length)
+                recording.append(try await one.0)
+                recording.append(try await two.0)
+            } else { recording.append(try await one.0) }
+        }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        try recording.write(to: file, options: .atomic)
+        return file
+    }
+
     func stop() {
         save()
         player.pause()
         playing = false
         cues?.cancel()
+        recovery?.cancel()
+        recovery = nil
+        attempted = false
+        if let temporary { try? FileManager.default.removeItem(at: temporary); self.temporary = nil }
         if let observer { player.removeTimeObserver(observer); self.observer = nil }
         player.replaceCurrentItem(with: nil)
     }
@@ -66,7 +151,17 @@ private final class Deck: ObservableObject {
         lyrics = []
         duration = track.duration ?? 0
         save()
-        let item = AVPlayerItem(url: url)
+        started = Date()
+        attach(AVPlayerItem(url: url), at: seconds)
+        if play { player.play(); playing = true }
+        cues = Task {
+            let lines = await Self.loadLyrics(track, duration: self.duration)
+            if !Task.isCancelled { self.lyrics = lines }
+        }
+    }
+
+    private func attach(_ item: AVPlayerItem, at seconds: Double) {
+        if let observer { player.removeTimeObserver(observer) }
         player.replaceCurrentItem(with: item)
         if seconds > 0 { player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) }
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 12), queue: .main) { [weak self, weak item] t in
@@ -77,28 +172,16 @@ private final class Deck: ObservableObject {
                 if abs(self.lastSave - t.seconds) >= 3 { self.save() }
             }
         }
-        if play { player.play(); playing = true }
-        cues = Task {
-            let lines = await Self.loadLyrics(track, duration: self.duration)
-            if !Task.isCancelled { self.lyrics = lines }
-        }
     }
 
     private static func loadLyrics(_ song: Song, duration: Double) async -> [LRCLine] {
-        do {
-            let host = "https://phim.maniakov.bond/api/music/"
-            _ = try await URLSession.shared.data(from: URL(string: host + "providers")!)
-            var request = URLRequest(url: URL(string: host + "lyrics")!, timeoutInterval: 6)
-            request.httpMethod = "POST"
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONEncoder().encode(["id": "apple:" + song.id, "catalog": "spicy"])
-            let (data, _) = try await URLSession.shared.data(for: request)
-            if data.count < 512_000, let sheet = try? JSONDecoder().decode(MusicCueSheet.self, from: data) {
-                let rows = sheet.lines(duration: duration > 0 ? duration : 3600)
-                if !rows.isEmpty { return rows }
-            }
-        } catch {}
-        guard !Task.isCancelled, let query = TimedLyricsService.Query(artist: song.artist, title: song.title, duration: duration) else { return [] }
+        var seconds = duration
+        if seconds <= 0, let url = URL(string: "https://itunes.apple.com/lookup?country=VN&id=" + song.id),
+           let (data, _) = try? await URLSession.shared.data(from: url),
+           let tracks = try? AppleCatalog.decode(data) {
+            seconds = tracks.first(where: { $0.id == song.id })?.duration ?? 0
+        }
+        guard !Task.isCancelled, let query = TimedLyricsService.Query(artist: song.artist, title: song.title, duration: seconds) else { return [] }
         return (try? await TimedLyricsService.shared.lookup(query)) ?? []
     }
 
@@ -201,10 +284,10 @@ struct TVMusic: View {
         .onPlayPauseCommand { deck.toggle() }
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { deck.finish($0.object) }
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)) { event in
-            if let item = event.object as? AVPlayerItem, item === deck.player.currentItem { deck.failed = true; deck.playing = false }
+            deck.recover(event.object)
         }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
-            if deck.player.currentItem?.status == .failed { deck.failed = true; deck.playing = false }
+            deck.checkPlayback()
         }
     }
 
@@ -295,6 +378,9 @@ struct TVMusic: View {
                         Button { showLyrics.toggle() } label: { Image(systemName: "mic") }.disabled(deck.lyrics.isEmpty)
                     }
                     if deck.failed { Text("Chưa phát được bài này").font(.caption) }
+                    else if deck.state.seconds > 0.5 {
+                        Color.clear.frame(height: 1).accessibilityElement().accessibilityLabel("Đang phát").accessibilityIdentifier("playing-song")
+                    }
                 }.frame(width: 650)
                 if showLyrics && !deck.lyrics.isEmpty {
                     lyricList.frame(width: 820, height: 755)

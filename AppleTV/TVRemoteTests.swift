@@ -25,8 +25,10 @@ final class TVRemoteTests: XCTestCase {
         XCTAssertTrue(songs.allElementsBoundByIndex.contains(where: { $0.hasFocus }))
         remote.press(.select)
         XCTAssertTrue(app.buttons["toggle-song"].waitForExistence(timeout: 12))
-        sleep(7)
+        let playback = app.descendants(matching: .any).matching(identifier: "playing-song").firstMatch
+        let started = playback.waitForExistence(timeout: 45)
         capture("NowPlaying")
+        XCTAssertTrue(started, "Audio clock did not start")
         remote.press(.menu)
         XCTAssertTrue(app.buttons["mini-song"].waitForExistence(timeout: 10))
         capture("MiniPlayer")
