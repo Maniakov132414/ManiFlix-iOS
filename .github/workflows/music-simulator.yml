@@ -12,7 +12,7 @@ jobs:
       matrix:
         device: [iPhone, iPad, iPhone-Duo]
     runs-on: xcode-27
-    timeout-minutes: 15
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@v4
         with:

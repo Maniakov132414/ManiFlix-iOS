@@ -56,8 +56,13 @@ const timer = setInterval(()=>{
  clearInterval(timer);
  if(!root.querySelector('#compact').hidden){
    const old=root.querySelector('#songAudio');
+   // The new document may expose readyState before loadedmetadata has
+   // dispatched the pending seek. Require the media clock to settle.
+   const target=window.mfSaved?.seconds;
+   let samples=0;
    const check=setInterval(()=>{
-    if(old.readyState<2 || old.seeking)return;
+    if(old.readyState<2 || old.seeking || !Number.isFinite(target) || Math.abs(old.currentTime-target)>.5){samples=0;return}
+    if(++samples<3)return;
     clearInterval(check);
     window.webkit.messageHandlers.smoke.postMessage([old.currentTime,old.paused]);
    },150);
@@ -113,18 +118,20 @@ for type in "$1"; do
    if xcrun simctl getenv "$device" HOME >/dev/null 2>&1; then break; fi
    sleep 2
  done
- xcrun simctl bootstatus "$device" -b
+ xcrun simctl bootstatus "$device" -b > "$RUNNER_TEMP/boot.log"
  sleep 5
  capture() {
    if [[ "$type" == iPhone-Duo ]]; then
-     .hinge/bin/hinge screenshot "Shots/$type-$1.png"
+     local display=1
+     if [[ "$1" == "inside" || "$1" == "lyrics" ]]; then display=3; fi
+     xcrun simctl io "$device" screenshot --display="$display" "Shots/$type-$1.png"
    else
      xcrun simctl io "$device" screenshot "Shots/$type-$1.png"
    fi
  }
  if [[ "$type" == iPhone-Duo ]]; then
    export HINGE_DEVICE="$device"
-   .hinge/bin/hinge close
+   .hinge/bin/hinge -t 12 close
    sleep 3
    capture system
  fi
@@ -133,14 +140,14 @@ for type in "$1"; do
  sleep 20
  capture cover
  if [[ "$type" == iPhone-Duo ]]; then
-   .hinge/bin/hinge open
+   .hinge/bin/hinge -t 12 open
    sleep 5
    capture inside
  fi
  sleep 24
  capture lyrics
  if [[ "$type" == iPhone-Duo ]]; then
-   .hinge/bin/hinge close
+   .hinge/bin/hinge -t 12 close
    sleep 4
    capture folded
  fi
@@ -156,7 +163,10 @@ pathlib.Path('position').write_text(str(state["seconds"]))
 PY
  xcrun simctl terminate "$device" bond.maniakov.musicpreview
  xcrun simctl launch "$device" bond.maniakov.musicpreview
- sleep 9
+ for step in {1..30}; do
+   if [[ -s "$data/Documents/resume.json" ]]; then break; fi
+   sleep 1
+ done
  capture restored
  data=$(xcrun simctl get_app_container "$device" bond.maniakov.musicpreview data)
  python3 - "$data" <<'PY'
