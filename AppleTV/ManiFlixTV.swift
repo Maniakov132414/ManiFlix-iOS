@@ -5,19 +5,26 @@ import AVKit
 struct ManiFlixTV: App {
     var body: some Scene {
         WindowGroup {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-verifyMusic") {
+                TVMusic().preferredColorScheme(.dark)
+            } else { Cinema().preferredColorScheme(.dark) }
+            #else
             Cinema().preferredColorScheme(.dark)
+            #endif
         }
     }
 }
 
 private enum SectionTV: String, CaseIterable {
-    case discover = "Khám phá", movies = "Phim lẻ", series = "Phim bộ", anime = "Hoạt hình", saved = "Tủ phim", search = "Tìm"
+    case discover = "Khám phá", movies = "Phim lẻ", series = "Phim bộ", anime = "Hoạt hình", saved = "Tủ phim", music = "Nhạc", search = "Tìm"
     var symbol: String {
         switch self {
         case .discover: return "sparkles.tv"
         case .movies: return "film"
         case .series: return "tv"
         case .anime: return "wand.and.stars"
+        case .music: return "music.note.list"
         case .saved: return "bookmark"
         case .search: return "magnifyingglass"
         }
@@ -31,7 +38,8 @@ private struct Cinema: View {
         TabView(selection: $selection) {
             ForEach(SectionTV.allCases, id: \.self) { section in
                 NavigationStack {
-                    Catalog(section: section, saved: $saved)
+                    if section == .music { TVMusic() }
+                    else { Catalog(section: section, saved: $saved) }
                 }
                 .tabItem { Label(section.rawValue, systemImage: section.symbol) }
                 .tag(section)

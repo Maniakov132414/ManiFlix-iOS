@@ -1,7 +1,7 @@
 name: Apple TV build and simulator
 on:
   push:
-    branches: [preview/apple-tv]
+    branches: [preview/apple-tv, preview/shared-music]
     paths: ['AppleTV/**', '.github/workflows/build-tvos.yml']
   workflow_dispatch:
 permissions:

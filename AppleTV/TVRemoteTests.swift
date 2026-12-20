@@ -8,6 +8,30 @@ final class TVRemoteTests: XCTestCase {
         add(photo)
     }
 
+    func testMusicAndMiniPlayer() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-verifyMusic"]
+        app.launch()
+        let songs = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'song-'"))
+        XCTAssertTrue(songs.firstMatch.waitForExistence(timeout: 45))
+        sleep(3)
+        capture("Music")
+        let remote = XCUIRemote.shared
+        for _ in 0..<4 {
+            if songs.allElementsBoundByIndex.contains(where: { $0.hasFocus }) { break }
+            remote.press(.down)
+        }
+        XCTAssertTrue(songs.allElementsBoundByIndex.contains(where: { $0.hasFocus }))
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["toggle-song"].waitForExistence(timeout: 12))
+        sleep(7)
+        capture("NowPlaying")
+        remote.press(.menu)
+        XCTAssertTrue(app.buttons["mini-song"].waitForExistence(timeout: 10))
+        capture("MiniPlayer")
+    }
+
     func testOpenAndSave() {
         continueAfterFailure = false
         let app = XCUIApplication()
