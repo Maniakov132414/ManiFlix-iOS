@@ -7,15 +7,19 @@ permissions:
   contents: read
 jobs:
   preview:
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
     runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: bash .github/scripts/music-smoke.sh
+      - run: bash .github/scripts/music-smoke.sh ${{ matrix.device }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: iOS-preview
+          name: iOS-preview-${{ matrix.device }}
           path: Shots

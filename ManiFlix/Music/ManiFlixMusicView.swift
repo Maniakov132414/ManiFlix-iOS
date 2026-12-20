@@ -12,7 +12,7 @@ struct ManiFlixMusicView: View {
             if waiting { Color.clear } else { MusicSurface() }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .navigationTitle(prefs.tr("Nghe nhạc", "Music"))
+        .navigationTitle("")
         .alert(prefs.tr("Dừng phim để nghe nhạc?", "Stop the movie to play music?"),
                isPresented: $waiting) {
             Button(prefs.tr("Nghe nhạc", "Play music")) { AppState.shared.stopPlaybackCompletely() }
@@ -87,9 +87,12 @@ final class MusicNavigation: NSObject, WKNavigationDelegate, WKScriptMessageHand
 
 #if os(iOS)
 struct MusicSurface: UIViewRepresentable {
+    @Environment(\.scenePhase) private var phase
     func makeCoordinator() -> MusicNavigation { MusicNavigation() }
     func makeUIView(context: Context) -> WKWebView { context.coordinator.makePlayer() }
-    func updateUIView(_ view: WKWebView, context: Context) {}
+    func updateUIView(_ view: WKWebView, context: Context) {
+        if phase != .active { view.evaluateJavaScript("window.mfCheckpoint?.()") }
+    }
     static func dismantleUIView(_ view: WKWebView, coordinator: MusicNavigation) {
         view.evaluateJavaScript("window.mfSuspend?.()")
         view.pauseAllMediaPlayback(completionHandler: nil)

@@ -1139,7 +1139,12 @@ function startManiFlixMusic(root) {
       const end=length?Math.min(length-1,offset+size-1):size-1;
       const headers={Range:'bytes='+offset+'-'+end};
       if(tag)headers['If-Range']=tag;
-      const r=await fetch(url,{headers,signal});
+      let r=await fetch(url,{headers,signal});
+      if([502,503,504].includes(r.status)){
+        await r.body?.cancel().catch(()=>{});
+        signal.throwIfAborted();
+        r=await fetch(url,{headers,signal});
+      }
       const match=/^bytes (\d+)-(\d+)\/(\d+)$/.exec(r.headers.get('content-range')||'');
       const mime=(r.headers.get('content-type')||'').split(';')[0];
       const etag=r.headers.get('etag');
@@ -1190,7 +1195,7 @@ function startManiFlixMusic(root) {
     a.addEventListener(ev,()=>{
       if(a!==clock||mode!=='song'||!current)return;
       if(ev==='playing')note.textContent='';
-      if(ev==='seeked'||ev==='pause'||ev==='playing'||Date.now()-lastSave>=2000)saveSession();
+      capturePosition(ev);
       displayClock();
     });
   }
@@ -1201,7 +1206,11 @@ function startManiFlixMusic(root) {
       dropAudio();noSong();return;
     }
     toggle.disabled=false;
-    if(checkpoint.seconds>0)a.currentTime=Math.min(checkpoint.seconds,Math.max(0,d-.1));
+    if(checkpoint.seconds>0){
+      const position=Math.min(checkpoint.seconds,Math.max(0,d-.1));
+      if(resumeAt!==null)resumeAt=position;
+      a.currentTime=position;
+    }
     if(checkpoint.play&&a.paused)playAudio();
     displayClock();
   };
@@ -1558,6 +1567,7 @@ function startManiFlixMusic(root) {
     closeQueue();
     stopPlayer();lyricJob?.abort();lastLookup='';
     current=t;
+    resumeAt=resume>0?resume:null;
     if(resume!==null)checkpoint={seconds:resume,play:false};
     recent=[t,...recent.filter(x=>x.id!==t.id)].slice(0,80);
     $('#previous').disabled=queue.indexOf(t)<=0;
@@ -4074,7 +4084,7 @@ function tailTransition(a,b,earliest){
     if(deck.active)settleRate(ready);
     ++epoch;pending?.abort();lyricJob?.abort();lastLookup='';
     hideSources();stopArtwork();cuesFor=null;positions.song=positions.mv=0;checkpoint={seconds:0,play:true};
-    current=t;musicAddress();recent=[t,...recent.filter(x=>x.id!==t.id)].slice(0,80);
+    resumeAt=null;current=t;musicAddress();recent=[t,...recent.filter(x=>x.id!==t.id)].slice(0,80);
     updateButtons();markTrack();shortcuts();hideMenu();closeQueue();heart($('#songHeart'),t);
     if(!mini.hidden)miniMode(true);
     if(view==='recent')draw(recent);
@@ -4333,7 +4343,7 @@ function tailTransition(a,b,earliest){
     block.inert=false;block.replaceChildren();block.hidden=true;
     for(const x of recoveries.values())x.controller.abort();
     recoveries.clear();
-    current=null;saveSession();musicAddress();drawTranslation(null);pruneCues();lines=[];line=-1;markTrack();
+    resumeAt=null;current=null;saveSession();musicAddress();drawTranslation(null);pruneCues();lines=[];line=-1;markTrack();
     document.documentElement.classList.remove('mf-lyrics-open');
   }
   dialog.addEventListener('cancel',e=>{e.preventDefault();minimize()});
@@ -4462,11 +4472,19 @@ function tailTransition(a,b,earliest){
 
 // Persist a bounded snapshot, never media bytes, tokens or signed URLs.
   const stateKey='mf.app.music.1';
-  let lastSave=0;
+  let lastSave=0, resumeAt=null;
+  function capturePosition(ev){
+    if(!current||mode!=='song'||!Number.isFinite(clock.currentTime))return;
+    if(resumeAt!==null){
+      if(!clock.readyState||clock.seeking||clock.currentTime<resumeAt-.4)return;
+      resumeAt=null;
+    }
+    if(ev==='seeked'||ev==='pause'||ev==='playing'||Date.now()-lastSave>=1500)saveSession();
+  }
   function saveSession(){
     try{
       const at=queue.indexOf(current), start=Math.max(0,at-100);
-      const seconds=mode==='mv'?positions.song:(clock.readyState?clock.currentTime:checkpoint.seconds);
+      const seconds=resumeAt??(mode==='mv'?positions.song:(clock.readyState?clock.currentTime:checkpoint.seconds));
       const state={current,seconds,queue:queue.slice(start,start+300),recent:recent.slice(0,80),
         favorites:[...favorites.values()]};
       const raw=JSON.stringify(state);
@@ -4494,6 +4512,7 @@ function tailTransition(a,b,earliest){
   }
   window.addEventListener('pagehide',saveSession);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)saveSession()});
+  window.mfCheckpoint=saveSession;
   window.mfSuspend=()=>{saveSession();clock.pause();ytPlayer?.pauseVideo?.()};
   window.mfBack=()=>{
     if(!dialog.open)return false;

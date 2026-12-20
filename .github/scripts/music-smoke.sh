@@ -43,16 +43,27 @@ const timer = setInterval(()=>{
  clearInterval(timer);
  if(!root.querySelector('#compact').hidden)return;
  b.click();
- setTimeout(()=>{root.querySelector('#fullMic').click()},6500);
- setTimeout(()=>{root.querySelector('#closeLyrics').click()},14000);
+ let moved=false;
+ const playing=setInterval(()=>{
+   const audio=root.querySelector('#songAudio');
+   if(!audio||audio.readyState<2)return;
+   if(!moved){moved=true;audio.currentTime=36;audio.play().catch(()=>{});return}
+   if(audio.currentTime>=38){
+     clearInterval(playing);
+     audio.pause();
+     window.mfCheckpoint();
+   }
+ },250);
 },200);
+setTimeout(()=>{if(!window.mfSaved)document.querySelector('#mfMusicRoot').shadowRoot.querySelector('#fullMic').click()},43000);
+setTimeout(()=>{if(!window.mfSaved)document.querySelector('#mfMusicRoot').shadowRoot.querySelector('#closeLyrics').click()},78000);
 </script>""")
 p.write_text(s)
 PY
 sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
 xcrun --sdk iphonesimulator swiftc -parse-as-library -target "$(uname -m)-apple-ios17.0-simulator" -sdk "$sdk" Preview.swift ManiFlix/Music/ManiFlixMusicView.swift -o Preview.app/Preview
 codesign -s - --force Preview.app
-for type in iPhone iPad; do
+for type in "$1"; do
  device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for k,ds in sorted(json.load(sys.stdin)["devices"].items(), reverse=True) if "iOS" in k for d in ds if d["name"].startswith(sys.argv[1]) and "mini" not in d["name"]))' "$type")
  echo "Booting $type on $device"
  xcrun simctl boot "$device" || true
@@ -65,10 +76,18 @@ for type in iPhone iPad; do
  xcrun simctl launch "$device" bond.maniakov.musicpreview
  sleep 7
  xcrun simctl io "$device" screenshot "Shots/$type-cover.png"
- sleep 7
+ sleep 34
  xcrun simctl io "$device" screenshot "Shots/$type-lyrics.png"
- sleep 10
+ sleep 32
  xcrun simctl io "$device" screenshot "Shots/$type-mini.png"
+ data=$(xcrun simctl get_app_container "$device" bond.maniakov.musicpreview data)
+ python3 - "$data" <<'PY'
+import plistlib,json,sys,pathlib
+p=pathlib.Path(sys.argv[1])/'Library/Preferences/bond.maniakov.musicpreview.plist'
+state=json.loads(plistlib.loads(p.read_bytes())["mf.music.snapshot.v1"])
+print("Before restart",state["seconds"])
+pathlib.Path('position').write_text(str(state["seconds"]))
+PY
  xcrun simctl terminate "$device" bond.maniakov.musicpreview
  xcrun simctl launch "$device" bond.maniakov.musicpreview
  sleep 5
@@ -80,6 +99,7 @@ p=pathlib.Path(sys.argv[1])/'Library/Preferences/bond.maniakov.musicpreview.plis
 state=json.loads(plistlib.loads(p.read_bytes())["mf.music.snapshot.v1"])
 assert state["current"]["id"] in [t["id"] for t in state["queue"]]
 print("Saved position",state["seconds"])
+assert 37.9 <= state["seconds"] and abs(float(pathlib.Path("position").read_text())-state["seconds"])<1
 PY
  xcrun simctl shutdown "$device"
 done
