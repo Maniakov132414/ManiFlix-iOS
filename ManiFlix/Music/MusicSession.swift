@@ -21,6 +21,8 @@ final class MusicSession: NSObject, ObservableObject, WKNavigationDelegate {
     private var navigation: WKNavigation?
     private let audio = AVPlayer()
     private var audioStatus: AnyCancellable?
+    private var audioEnded: AnyCancellable?
+    private var audioRetry: Task<Void, Never>?
     private var audioFailure: AnyCancellable?
     private var localFile: URL?
     private var scopedFile: URL?
@@ -81,7 +83,13 @@ final class MusicSession: NSObject, ObservableObject, WKNavigationDelegate {
             loadMV(id)
             return
         }
-        resolving = true
+        // The media server resolves the recording. MV discovery can finish later.
+        if selected == .song, let id = Int64(track.id), id > 0, String(id) == track.id,
+           let url = URL(string: "https://phim.maniakov.bond/api/music/audio?id=apple%3A\(id)") {
+            remoteAudio = url
+            loadAudio(url)
+        }
+        resolving = selected == .mv || remoteAudio == nil
         request = Task { [weak self] in
             let result = await MusicVideoIDs.lookup(track, mv: selected == .mv, token: AppState.shared.token)
             guard let self, !Task.isCancelled, self.current?.id == track.id, self.mode == selected else { return }
@@ -89,7 +97,7 @@ final class MusicSession: NSObject, ObservableObject, WKNavigationDelegate {
             if let song = result?.songId { self.songID = song }
             if let video = result?.videoId, self.videoID == nil { self.videoID = video }
             if let url = result?.audioSource(for: track.lyricsID) { self.remoteAudio = url }
-            if selected == .song, let url = self.remoteAudio { self.loadAudio(url) }
+            if selected == .song, self.audioState == .empty, let url = self.remoteAudio { self.loadAudio(url) }
             if selected == .mv, let id = self.videoID { self.loadMV(id) }
         }
     }
@@ -143,6 +151,8 @@ final class MusicSession: NSObject, ObservableObject, WKNavigationDelegate {
     var isPlaying: Bool { audio.timeControlStatus != .paused }
     var duration: Double {
         let value = audio.currentItem?.duration.seconds ?? 0
+        if localFile == nil, let expected = current?.duration, expected > 10, value.isFinite,
+           abs(value / 2 - expected) <= min(2.5, expected * 0.015) { return value / 2 }
         return value.isFinite && value > 0 ? value : current?.duration ?? 0
     }
 
@@ -161,6 +171,9 @@ final class MusicSession: NSObject, ObservableObject, WKNavigationDelegate {
     }
 
     private func stopAudio() {
+        audioRetry?.cancel()
+        audioRetry = nil
+        audioEnded = nil
         audioStatus = nil
         audioFailure = nil
         audio.pause()
@@ -168,11 +181,17 @@ final class MusicSession: NSObject, ObservableObject, WKNavigationDelegate {
         audioState = .empty
     }
 
-    private func loadAudio(_ url: URL) {
+    private func loadAudio(_ url: URL, attempt: Int = 0) {
         stopAudio()
         audioState = .loading
         let item = AVPlayerItem(url: url)
         audio.replaceCurrentItem(with: item)
+        audioEnded = NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime, object: item)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak item] _ in
+                guard let self, let item, self.audio.currentItem === item, self.canAdvance else { return }
+                self.step(1)
+            }
         audioFailure = NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime, object: item)
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak item] _ in
@@ -183,7 +202,17 @@ final class MusicSession: NSObject, ObservableObject, WKNavigationDelegate {
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak item] status in
                 guard let self, let item, self.audio.currentItem === item else { return }
-                if status == .failed { self.audioState = .failed }
+                if status == .failed {
+                    guard attempt < 2, !url.isFileURL else { self.audioState = .failed; return }
+                    guard self.audioRetry == nil else { return }
+                    if let time = self.songTime() { self.seconds = time }
+                    self.audioRetry = Task { @MainActor [weak self, weak item] in
+                        try? await Task.sleep(nanoseconds: attempt == 0 ? 1_100_000_000 : 3_200_000_000)
+                        guard !Task.isCancelled, let self, let item, self.audio.currentItem === item else { return }
+                        self.audioRetry = nil
+                        self.loadAudio(url, attempt: attempt + 1)
+                    }
+                }
                 guard status == .readyToPlay, self.audioState == .loading else { return }
                 self.seekThenResume(item)
             }
