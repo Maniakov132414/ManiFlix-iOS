@@ -66,13 +66,16 @@ private struct SceneArt: View {
 
 private struct Headline: View {
     let film: Film
+    var compact = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                Image(systemName: "play.fill").foregroundStyle(.orange)
-                Text("ManiFlix").font(.system(size: 36, weight: .bold, design: .rounded))
-            }
-            Text(film.name).font(.system(size: 78, weight: .bold)).lineLimit(2).minimumScaleFactor(0.68)
+        VStack(alignment: .leading, spacing: compact ? 10 : 14) {
+            HStack(spacing: 10) {
+                Image("ManiMark").renderingMode(.original).resizable()
+                    .frame(width: 54, height: 45).accessibilityHidden(true)
+                Text("ManiFlix").font(.system(size: 38, weight: .bold, design: .rounded))
+                    .tracking(-0.8)
+            }.shadow(color: .black.opacity(0.34), radius: 6, y: 2)
+            Text(film.name).font(.system(size: compact ? 68 : 78, weight: .bold)).lineLimit(2).minimumScaleFactor(0.68)
             if let original = film.origin_name, original != film.name {
                 Text(original).font(.title3).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
             }
@@ -226,12 +229,11 @@ private struct FilmScreen: View {
     var body: some View {
         ZStack {
             SceneArt(film: detail?.movie ?? film)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    Headline(film: detail?.movie ?? film)
+            VStack(alignment: .leading, spacing: 20) {
+                    Headline(film: detail?.movie ?? film, compact: true)
                     if let content = detail?.movie.content {
                         Text(content.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression))
-                            .font(.system(size: 31)).lineLimit(3).frame(maxWidth: 1150, alignment: .leading)
+                            .font(.system(size: 31)).lineLimit(2).frame(maxWidth: 1190, alignment: .leading)
                     }
                     HStack(spacing: 35) {
                         if let url = firstURL {
@@ -257,22 +259,34 @@ private struct FilmScreen: View {
                         }
                     }
                     if sources.indices.contains(source), sources[source].server_data.count > 1 {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 173), spacing: 18)], alignment: .leading, spacing: 16) {
-                            ForEach(Array(sources[source].server_data.enumerated()), id: \.offset) { index, episode in
-                                if let url = Library.stream(episode.link_m3u8) {
-                                    let title = episode.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                                    Button(title.isEmpty ? "Tập \(index + 1)" : title) {
-                                        stream = Stream(url: url)
-                                    }.buttonStyle(EpisodeStyle())
-                                        .accessibilityIdentifier("episode-\(index)")
-                                }
+                        let episodes = sources[source].server_data
+                        if episodes.count <= 16 {
+                            episodeGrid(episodes)
+                        } else {
+                            ScrollView(.vertical) {
+                                episodeGrid(episodes)
                             }
-                        }.padding(.horizontal, 12).padding(.vertical, 6)
+                            .id(source)
+                        }
                     } else if sources.isEmpty && detail != nil { Text("Chưa có tập phát được trên Apple TV.") }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 36).padding(.vertical, 28)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.horizontal, 36).padding(.top, 16)
         }.task { await fetch() }
         .fullScreenCover(item: $stream) { item in TVPlayer(url: item.url).ignoresSafeArea() }
+    }
+    private func episodeGrid(_ episodes: [Episode]) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18), count: 8), alignment: .leading, spacing: 16) {
+            ForEach(Array(episodes.enumerated()), id: \.offset) { index, episode in
+                if let url = Library.stream(episode.link_m3u8) {
+                    let title = episode.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    Button(title.isEmpty ? "Tập \(index + 1)" : title) {
+                        stream = Stream(url: url)
+                    }.buttonStyle(EpisodeStyle())
+                        .accessibilityIdentifier("episode-\(index)")
+                }
+            }
+        }.padding(.horizontal, 12).padding(.vertical, 8)
     }
     @MainActor private func fetch() async {
         failed = false

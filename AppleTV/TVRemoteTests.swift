@@ -35,6 +35,7 @@ final class TVRemoteTests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 5))
         let episodes = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'episode-'"))
         if episodes.firstMatch.exists {
+            let originalY = save.frame.minY
             for _ in 0..<3 {
                 remote.press(.down)
                 if episodes.allElementsBoundByIndex.contains(where: { $0.hasFocus }) { break }
@@ -43,6 +44,7 @@ final class TVRemoteTests: XCTestCase {
             remote.press(.right)
             sleep(1)
             capture("Episodes")
+            XCTAssertEqual(save.frame.minY, originalY, accuracy: 7)
             remote.press(.select)
             let result = app.descendants(matching: .any).matching(
                 NSPredicate(format: "identifier == 'video-playing' OR identifier BEGINSWITH 'player-error-'")
@@ -50,7 +52,13 @@ final class TVRemoteTests: XCTestCase {
             XCTAssertTrue(result.waitForExistence(timeout: 50))
             XCTAssertEqual(result.identifier, "video-playing")
             remote.press(.menu)
+            XCTAssertTrue(result.waitForNonExistence(timeout: 10))
             XCTAssertTrue(save.waitForExistence(timeout: 10))
+            // AVKit dismisses asynchronously. Wait until focus is back on the detail screen.
+            for _ in 0..<6 {
+                sleep(1)
+                if app.buttons.allElementsBoundByIndex.contains(where: { $0.hasFocus }) { break }
+            }
         }
         remote.press(.menu)
         XCTAssertTrue(posters.firstMatch.waitForExistence(timeout: 10))

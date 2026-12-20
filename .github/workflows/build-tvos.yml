@@ -28,6 +28,7 @@ jobs:
           fi
           swift Brand.swift
           xcodegen generate
+          cp "Brand.xcassets/App Icon & Top Shelf Image.brandassets/1920.imageset/mark-1.png" Shelf.png
       - name: Compile tvOS and validate package
         run: |
           xcodebuild -quiet -scheme ManiFlixTV -configuration Release -destination 'generic/platform=tvOS' -derivedDataPath Build CODE_SIGNING_ALLOWED=NO build
@@ -71,6 +72,7 @@ jobs:
         if: always()
         run: |
           if [ -d Remote.xcresult ]; then
+            xcrun xcresulttool get test-results summary --path Remote.xcresult
             xcrun xcresulttool export attachments --path Remote.xcresult --output-path Shots
           fi
       - uses: actions/upload-artifact@v4
