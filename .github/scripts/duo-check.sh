@@ -7,7 +7,7 @@ export HINGE_DEVICE="$device"
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b > "$RUNNER_TEMP/boot.log" &
 boot=$!
-xcodebuild build -project ManiFlix.xcodeproj -scheme ManiFlix -configuration Debug -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/BuildDuo" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/build.log" || { grep -m10 'error:' "$RUNNER_TEMP/build.log"; exit 1; }
+xcodebuild build -project ManiFlix.xcodeproj -scheme ManiFlix -configuration Debug -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/BuildDuo" IPHONEOS_DEPLOYMENT_TARGET=17.0 CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/build.log" || { grep -m10 'error:' "$RUNNER_TEMP/build.log"; exit 1; }
 wait "$boot"
 app="$RUNNER_TEMP/BuildDuo/Build/Products/Debug-iphonesimulator/ManiFlix.app"
 xcrun simctl install "$device" "$app"
