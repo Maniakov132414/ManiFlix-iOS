@@ -1,0 +1,25 @@
+name: ManiFlixTV
+options:
+  deploymentTarget:
+    tvOS: "17.0"
+  xcodeVersion: "16.0"
+targets:
+  ManiFlixTV:
+    type: application
+    platform: tvOS
+    sources:
+      - Library.swift
+      - ManiFlixTV.swift
+      - Brand.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: bond.maniakov.maniflix.tv
+        PRODUCT_NAME: ManiFlixTV
+        MARKETING_VERSION: 3.5.0
+        CURRENT_PROJECT_VERSION: 355
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: ManiFlix
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.entertainment
+        ASSETCATALOG_COMPILER_APPICON_NAME: App Icon & Top Shelf Image
+        TARGETED_DEVICE_FAMILY: "3"
