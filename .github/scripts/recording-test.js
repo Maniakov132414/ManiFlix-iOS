@@ -9,7 +9,7 @@ const log = setInterval(() => {
   const snapshot = [elapsed(),current?.id || '',clock.currentTime,clock.readyState,
     clock.error?.code||0,deck?.scanning||false,deck?.reason||'',deck?.plan?.start||0,
     audioContext?.state||'',deck?.audio.readyState||0,deck?.audio.currentTime||0,
-    mixed, tap, root.querySelectorAll('#lines .active .letter-word span').length];
+    mixed, tap, clock.duration||0,deck?.audio.duration||0,deck?.audio.seeking||false,deck?.cued||false,deck?.active||false,deck?.failed||false,root.querySelectorAll('#lines .active .letter-word span').length];
   if (!ready) {
     ready = true;
     choose(fixtures[0],fixtures);
@@ -43,6 +43,6 @@ const log = setInterval(() => {
     report([mixed>=2 && tap ? 'PASS' : 'INCOMPLETE',...snapshot]);
     return;
   }
-  if (elapsed()>120) {clearInterval(log);report(['TIMEOUT',...snapshot]);return}
+  if (elapsed()>64) {clearInterval(log);report(['TIMEOUT',...snapshot]);return}
   report(['STEP',...snapshot]);
 },300);
