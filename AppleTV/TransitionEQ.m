@@ -4,13 +4,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { double x1, x2, y1, y2; } Delay;
+typedef struct { double x1, x2, y1, y2; } MFDelayState;
 typedef struct { double b0, b1, b2, a1, a2; } Coefficients;
 typedef struct {
     double start, end, hz, depth, rate, lastEnd;
     int band, beats;
     bool incoming;
-    Delay delay[8];
+    MFDelayState delay[8];
 } Filter;
 
 static inline double unit(double x) { return fmin(1, fmax(0, x)); }
@@ -73,7 +73,7 @@ static void process(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioProc
                 buffer.mDataByteSize < *count * stride * sizeof(float)) return;
             float *data = buffer.mData;
             for (unsigned c = 0; c < stride; c++, channel++) {
-                Delay d = f->delay[channel];
+                MFDelayState d = f->delay[channel];
                 for (CMItemCount i = base; i < limit; i++) {
                     double x = data[i*stride+c];
                     double y = b.b0*x + b.b1*d.x1 + b.b2*d.x2 - b.a1*d.y1 - b.a2*d.y2;

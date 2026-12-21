@@ -76,6 +76,7 @@ struct AudioCheck {
     }
 
     static func main() async throws {
+        setbuf(stdout,nil)
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
         defer { try? FileManager.default.removeItem(at:dir) }
