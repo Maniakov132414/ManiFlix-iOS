@@ -586,6 +586,10 @@ nav button[aria-pressed=true],nav button[aria-pressed=true]:hover{color:white!im
    mask-image:linear-gradient(black 0%,black 48%,transparent 94%);border-radius:0;box-shadow:none;pointer-events:none
  }
  #lyrics.cover-only #albumArt :is(img,video){object-position:50% 45%}
+ #lyrics[open][data-motion=track].cover-only:not(.mv-playing) .now-cover #albumArt{
+   height:100%;-webkit-mask-image:linear-gradient(black 52%,transparent 90%);mask-image:linear-gradient(black 52%,transparent 90%)
+ }
+ #lyrics.cover-only[data-motion=track] #albumArt:after{background:linear-gradient(#0005,transparent 18%,transparent 48%,#090911b0 78%)}
  #lyrics.cover-only #albumArt:after{content:"";position:absolute;inset:0;background:linear-gradient(#0004,transparent 22%,transparent 55%,#08070dbe)}
  #lyrics:not(.mv-playing)::after{background:linear-gradient(0deg,#090910bf,#0d0b17a8 42%,#08081250)}
  #lyrics[open]:not(.mv-playing) #nowTitle{font-size:17px;line-height:1.3;font-weight:750}
@@ -1621,7 +1625,7 @@ function startManiFlixMusic(root) {
   const motion=matchMedia('(prefers-reduced-motion:reduce)');
   let frame=0,scrollTimer;
   const artwork=$('#albumArt'),wash=$('#artWash');
-  let artJob, loop, paintTimer, artId;
+  let artJob, loop, paintTimer, artId, artTimeout;
   const styleKey='mf.music.backdrop.v1',photoKey='mf.music.wallpaper.v1';
   const skins={
     still:tr('Tĩnh','Still'),colors:tr('Màu bìa','Colors'),fluid:'Fluid',animated:tr('Ảnh động','Animated'),
@@ -1642,7 +1646,9 @@ function startManiFlixMusic(root) {
   setWallpaper();
   function applySkin(){
     const skin=primary==='animated'?(loop?.classList.contains('loaded')?'animated':fallback):primary;
-    if(dialog.dataset.backdrop!==skin){
+    const source=skin==='animated'?loop.dataset.source:'';
+    if(dialog.dataset.backdrop!==skin||dialog.dataset.motion!==source){
+      dialog.dataset.motion=source;
       dialog.dataset.backdrop=skin;
       const label=root.querySelector('#skinSheet .skin-info');
       if(primary==='animated'&&label)label.textContent=skinStatus();
@@ -1689,7 +1695,8 @@ function startManiFlixMusic(root) {
   }
   function skinStatus(){
     const actual=dialog.dataset.backdrop;
-    return actual==='animated'?tr('Đang phát bìa động.','Motion cover is playing.'):
+    if(actual==='animated'&&dialog.dataset.motion==='track')return tr('Đang phát clip của bài hát.','Playing the track visual.');
+    return actual==='animated'?tr('Đang phát bìa album động.','Playing animated album art.'):
       tr('Bài này đang dùng nền dự phòng · ','Using fallback · ')+skins[actual||fallback];
   }
   function backgroundMenu(el){
@@ -1803,7 +1810,7 @@ function startManiFlixMusic(root) {
 
   function stopArtwork(){
     artJob?.abort();artJob=null;artId=null;
-    clearInterval(paintTimer);wash.hidden=true;
+    clearInterval(paintTimer);clearTimeout(artTimeout);wash.hidden=true;
     if(loop){
       const v=loop;loop=null;
       v.pause();v.removeAttribute('src');v.load();v.remove();
@@ -1833,6 +1840,9 @@ function startManiFlixMusic(root) {
       const v=node('video');v.muted=true;v.defaultMuted=true;v.loop=true;v.playsInline=true;v.disablePictureInPicture=true;
       v.setAttribute('aria-hidden','true');v.setAttribute('disableRemotePlayback','');v.tabIndex=-1;
       const urls=[data.mp4,v.canPlayType('application/vnd.apple.mpegurl')&&data.hls].filter(url=>typeof url==='string'&&/^https:\/\/mvod\.itunes\.apple\.com\/itunes-assets\/HLSVideo\d+\//.test(url));
+      // Accept only this recording's clip. Never use a remote URL from a track lookup.
+      const trackURL='/api/music/track-art?id='+encodeURIComponent(artId);
+      if(data.trackClip===artId)urls.unshift(trackURL);
       if(!urls.length)return;
       loop=v;(dialog.open?artwork:$('.mini-art')).append(v);
       const ctx=wash.getContext('2d',{alpha:false});
@@ -1870,6 +1880,7 @@ function startManiFlixMusic(root) {
             if(now-started>6500)next();
             return;
           }
+          clearTimeout(artTimeout);
           v.classList.add('loaded');applySkin();
         }
         if(dialog.open&&ctx){ctx.drawImage(v,0,0,wash.width,wash.height);wash.hidden=false}
@@ -1877,6 +1888,8 @@ function startManiFlixMusic(root) {
       v.crossOrigin='anonymous';
       v.onplaying=()=>{
         if(loop!==v)return;
+        if(v.dataset.source==='track'&&(!v.videoWidth||v.videoWidth>=v.videoHeight||
+            !Number.isFinite(v.duration)||v.duration<1||v.duration>30))return next();
         started=checked=performance.now();
         clearInterval(paintTimer);paintTimer=setInterval(paint,180);paint();
       };
@@ -1885,7 +1898,11 @@ function startManiFlixMusic(root) {
         if(loop!==v)return;
         resetVideo();
         if(!urls.length){stopArtwork();return}
-        v.src=urls.shift();
+        const src=urls.shift();
+        v.dataset.source=src===trackURL?'track':'album';
+        clearTimeout(artTimeout);
+        artTimeout=setTimeout(()=>{if(loop===v&&!document.hidden&&!v.classList.contains('loaded'))next()},9000);
+        v.src=src;
         if(!document.hidden)v.play().catch(()=>{});
       }
       v.onerror=next;next();
