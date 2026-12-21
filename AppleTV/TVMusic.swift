@@ -33,7 +33,135 @@ private final class Deck: ObservableObject {
     @Published var duration = 0.0
     @Published var lyrics = [LRCLine]()
     @Published var expanded = false
-    let player = AVPlayer()
+    private var player = AVPlayer()
+    @Published var overlap = 0.0
+    @Published var autoMix = UserDefaults.standard.object(forKey: "music.autoMix") as? Bool ?? true
+    var incoming: Song? { state.queue.indices.contains(state.index+1) ? state.queue[state.index+1] : nil }
+    private var preparation: Task<Void,Never>?
+    private var nextFile: URL?
+    private var pendingDeck: AVPlayer?
+    private var join: TVJoin?
+    private var armed = false
+    private var prefetchedLyrics: [LRCLine]?
+    private var restoreTempo: (at: Double, speed: Float)?
+    func changeAutoMix() {
+        autoMix.toggle()
+        UserDefaults.standard.set(autoMix, forKey:"music.autoMix")
+        cancelJoin()
+        if autoMix { prepareJoin() }
+    }
+    private func cancelJoin() {
+        preparation?.cancel()
+        preparation = nil
+        join = nil
+        overlap = 0
+        armed = false
+        player.volume = 1
+        pendingDeck?.pause()
+        pendingDeck?.replaceCurrentItem(with:nil)
+        pendingDeck = nil
+        prefetchedLyrics = nil
+        if let nextFile { try? FileManager.default.removeItem(at:nextFile); self.nextFile = nil }
+    }
+    private func prepareJoin() {
+        guard autoMix, preparation == nil, let current = state.current, let next = incoming,
+              current.id != next.id, let original = player.currentItem else { return }
+        preparation = Task { [weak self] in
+            var first: URL?, second: URL?
+            defer {
+                if let first { try? FileManager.default.removeItem(at:first) }
+                if let second { try? FileManager.default.removeItem(at:second) }
+            }
+            do {
+                guard let self else { return }
+                async let lyrics = Self.loadLyrics(next, duration: next.duration ?? 0)
+                second = try await Self.boundedDownload(next.id)
+                first = try await Self.boundedDownload(current.id)
+                guard let a = first, let b = second,
+                      let plan = try await TVJoin.plan(a,b,after:self.state.seconds + 0.7),
+                      !Task.isCancelled, self.player.currentItem === original else { return }
+                let item = AVPlayerItem(url:b)
+                item.audioTimePitchAlgorithm = .spectral
+                let ready = AVPlayer(playerItem:item)
+                ready.automaticallyWaitsToMinimizeStalling = false
+                ready.volume = 0
+                self.nextFile = b
+                second = nil
+                self.pendingDeck = ready
+                let cued = await ready.seek(to:CMTime(seconds:plan.cue,preferredTimescale:44100),toleranceBefore:.zero,toleranceAfter:.zero)
+                guard cued, !Task.isCancelled, ready === self.pendingDeck else { return }
+                self.join = plan
+                let lines = await lyrics
+                if !Task.isCancelled && ready === self.pendingDeck { self.prefetchedLyrics = lines }
+            } catch { /* Leave the original player untouched when a recording is unavailable. */ }
+        }
+    }
+    private func tickJoin(_ now: Double) {
+        guard playing, player.rate > 0 else { return }
+        if let ramp = restoreTempo {
+            let t = Float(min(1,max(0,(now-ramp.at)/2)))
+            player.rate = ramp.speed + (1-ramp.speed)*t
+            if t >= 1 { restoreTempo = nil }
+        }
+        if preparation == nil { prepareJoin() }
+        guard let ready = pendingDeck, let p = join, ready.status == .readyToPlay else { return }
+        let elapsed = now-p.start
+        if !armed {
+            guard elapsed >= -0.45, elapsed < 0.12, p.end <= duration + 0.3, p.start >= duration*0.7 else { return }
+            let host = CMClockGetTime(CMClockGetHostTimeClock())
+            ready.setRate(Float(p.rate), time:CMTime(seconds:p.cue+max(0,elapsed)*p.rate,preferredTimescale:44100),
+                          atHostTime:CMTimeAdd(host,CMTime(seconds:max(0,-elapsed),preferredTimescale:44100)))
+            armed = true
+        }
+        guard elapsed >= 0 else { return }
+        let incomingTime = ready.currentTime().seconds
+        if elapsed > 0.32 && (!incomingTime.isFinite || abs(incomingTime-p.cue-elapsed*p.rate) > 0.32) {
+            cancelJoin()
+            preparation = Task {}
+            return
+        }
+        let t = min(1,elapsed/(p.end-p.start))
+        overlap = t*t*(3-2*t)
+        let gain = Float(1 - 0.10 * pow(sin(.pi*t),2))
+        player.volume = gain*Float(cos(.pi*t/2))
+        ready.volume = gain*Float(sin(.pi*t/2))
+        if t >= 1 { promote() }
+    }
+    private func promote() {
+        guard let ready = pendingDeck, let item = ready.currentItem, let next = incoming, armed else { return }
+        let saved = prefetchedLyrics
+        let speed = Float(join?.rate ?? 1)
+        let pos = ready.currentTime().seconds
+        guard pos.isFinite else { cancelJoin();return }
+        cues?.cancel()
+        recovery?.cancel()
+        recovery = nil
+        attempted = false
+        pendingDeck = nil
+        if let observer { player.removeTimeObserver(observer);self.observer = nil }
+        player.pause()
+        player.replaceCurrentItem(with:nil)
+        if let temporary { try? FileManager.default.removeItem(at:temporary) }
+        temporary = nextFile
+        nextFile = nil
+        player = ready
+        cancelJoin()
+        state.index += 1
+        state.seconds = pos
+        lyrics = saved ?? []
+        started = Date()
+        duration = next.duration ?? 0
+        restoreTempo = (pos,speed)
+        observe(item)
+        if saved == nil {
+            cues = Task {
+                let lines = await Self.loadLyrics(next,duration:duration)
+                if !Task.isCancelled { lyrics = lines }
+            }
+        }
+        save()
+    }
+
     private var observer: Any?
     private var cues: Task<Void, Never>?
     private var lastSave = 0.0
@@ -67,6 +195,7 @@ private final class Deck: ObservableObject {
             playing = false
             return
         }
+        cancelJoin()
         attempted = true
         let offset = state.seconds
         recovery = Task {
@@ -127,6 +256,8 @@ private final class Deck: ObservableObject {
     }
 
     func stop() {
+        cancelJoin()
+        restoreTempo = nil
         save()
         player.pause()
         playing = false
@@ -164,11 +295,19 @@ private final class Deck: ObservableObject {
         if let observer { player.removeTimeObserver(observer) }
         player.replaceCurrentItem(with: item)
         if seconds > 0 { player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) }
+        observe(item)
+    }
+    private func observe(_ item: AVPlayerItem) {
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 12), queue: .main) { [weak self, weak item] t in
             Task { @MainActor in
                 guard let self, let item, self.player.currentItem === item, t.seconds.isFinite else { return }
-                if item.duration.seconds.isFinite { self.duration = item.duration.seconds }
+                if item.duration.seconds.isFinite {
+                    let d = item.duration.seconds
+                    let expected = self.state.current?.duration ?? 0
+                    self.duration = expected > 10 && abs(d/2-expected)<2.5 ? d/2 : d
+                }
                 self.state.seconds = max(0, t.seconds)
+                self.tickJoin(t.seconds)
                 if abs(self.lastSave - t.seconds) >= 3 { self.save() }
             }
         }
@@ -190,7 +329,7 @@ private final class Deck: ObservableObject {
     }
     func toggle() {
         if failed || player.currentItem == nil { load(state.queue, state.index, at: state.seconds); return }
-        if playing { player.pause(); save() }
+        if playing { player.pause(); if armed { cancelJoin() }; save() }
         else {
             if duration > 0 && state.seconds >= duration - 0.15 { seek(0) }
             player.play()
@@ -198,10 +337,12 @@ private final class Deck: ObservableObject {
         playing.toggle()
     }
     func seek(_ value: Double) {
+        cancelJoin()
         player.seek(to: CMTime(seconds: max(0, min(duration, value)), preferredTimescale: 600))
     }
     func finish(_ item: Any?) {
         guard let item = item as? AVPlayerItem, player.currentItem === item else { return }
+        if armed && overlap > 0.8 { promote(); return }
         if state.index + 1 < state.queue.count { step(1) }
         else { playing = false; seek(0); state.seconds = 0; save() }
     }
@@ -257,7 +398,7 @@ struct TVMusic: View {
         ZStack {
             Color(white: 0.045).ignoresSafeArea()
             if deck.expanded, let song = deck.state.current {
-                player(song).transition(.opacity)
+                if cinema { fullStage(song) } else { player(song).transition(.opacity) }
             } else {
                 catalog
             }
@@ -349,6 +490,62 @@ struct TVMusic: View {
     }
     private func stamp(_ n: Double) -> String { String(format: "%d:%02d", Int(n)/60, Int(n)%60) }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var cinema = false
+    @State private var hud = true
+    @State private var activity = 0
+    private func wake() {
+        hud = true
+        activity += 1
+    }
+    private func fullStage(_ song: Song) -> some View {
+        GeometryReader { g in
+            ZStack(alignment:.bottomLeading) {
+                Color.black
+                AsyncImage(url:song.cover) { image in image.resizable().scaledToFill() }
+                    placeholder:{ Color(white:0.09) }
+                    .frame(width:g.size.width,height:g.size.height).clipped().id(song.id)
+                if !reduceMotion {
+                    TVLoop(id:song.id,wide:true).frame(width:g.size.width,height:g.size.height)
+                }
+                if let next = deck.incoming, deck.overlap > 0 {
+                    AsyncImage(url:next.cover) { image in image.resizable().scaledToFill() }
+                        placeholder:{ Color.clear }
+                        .frame(width:g.size.width,height:g.size.height).clipped().opacity(deck.overlap)
+                }
+                LinearGradient(colors:[.black.opacity(0.10),.clear,.black.opacity(0.76)], startPoint:.top,endPoint:.bottom)
+                VStack(alignment:.leading,spacing:36) {
+                    HStack(spacing:30) {
+                        Cover(song:song,size:126)
+                        VStack(alignment:.leading,spacing:8) {
+                            Text(song.title).font(.title.bold()).lineLimit(1)
+                            Text(song.artist).font(.headline).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer()
+                        if deck.overlap > 0 { Text("Hòa âm").font(.headline) }
+                    }
+                    if hud {
+                        ProgressView(value:min(deck.duration,deck.state.seconds),total:max(1,deck.duration)).tint(.white)
+                        HStack(spacing:36) {
+                            controls
+                            Spacer()
+                            Button { cinema = false } label:{ Image(systemName:"arrow.down.right.and.arrow.up.left") }.accessibilityLabel("Thoát chế độ điện ảnh")
+                        }
+                    }
+                }.padding(.horizontal,104).padding(.bottom,84)
+            }.frame(width:g.size.width,height:g.size.height).clipped()
+        }.ignoresSafeArea()
+        .accessibilityElement(children:.contain).accessibilityIdentifier("cinema-screen")
+        .onMoveCommand { _ in wake() }
+        .onTapGesture { wake() }
+        .onChange(of:deck.playing) { _,_ in wake() }
+        .task(id:activity) {
+            do { try await Task.sleep(for:.seconds(3)) } catch { return }
+            if deck.playing { withAnimation(.easeOut(duration:0.32)) { hud=false } }
+        }
+        .onExitCommand { cinema=false }
+    }
+
     private func player(_ song: Song) -> some View {
         ZStack {
             GeometryReader { g in
@@ -359,7 +556,13 @@ struct TVMusic: View {
             }.ignoresSafeArea().animation(.easeInOut(duration: 0.65), value: song.id)
             HStack(spacing: 110) {
                 VStack(spacing: 19) {
-                    Cover(song: song, size: 465).shadow(radius: 22).id(song.id)
+                    ZStack {
+                        Cover(song: song,size:465)
+                        if !reduceMotion { TVLoop(id:song.id,wide:false).frame(width:465,height:465).clipShape(RoundedRectangle(cornerRadius:26)) }
+                        if deck.overlap > 0, let next = deck.incoming {
+                            Cover(song:next,size:465).opacity(deck.overlap)
+                        }
+                    }.shadow(radius:22).id(song.id)
                     Text(song.title).font(.headline).lineLimit(1)
                     Text(song.artist).foregroundStyle(.secondary).lineLimit(1)
                     HStack {
@@ -377,6 +580,7 @@ struct TVMusic: View {
                         controls
                         Button { showLyrics.toggle() } label: { Image(systemName: "mic") }.disabled(deck.lyrics.isEmpty)
                     }
+                    if deck.overlap > 0 { Text("Hòa âm").font(.caption).shadow(color:.white,radius:12) }
                     if deck.failed { Text("Chưa phát được bài này").font(.caption) }
                     else if deck.state.seconds > 0.5 {
                         Color.clear.frame(height: 1).accessibilityElement().accessibilityLabel("Đang phát").accessibilityIdentifier("playing-song")
@@ -387,7 +591,15 @@ struct TVMusic: View {
                 }
             }
             VStack {
-                HStack { Spacer(); Button { deck.expanded = false } label: { Image(systemName: "xmark") }.accessibilityIdentifier("collapse-song") }
+                HStack(spacing:26) {
+                    Button { deck.changeAutoMix() } label: {
+                        Label("AutoMix",systemImage:deck.autoMix ? "checkmark.circle.fill" : "circle")
+                    }
+                    Spacer()
+                    Button { wake(); cinema = true } label:{ Image(systemName:"arrow.up.left.and.arrow.down.right") }
+                        .accessibilityIdentifier("cinema-mode").accessibilityLabel("Chế độ điện ảnh")
+                    Button { deck.expanded = false } label: { Image(systemName: "xmark") }.accessibilityIdentifier("collapse-song")
+                }
                 Spacer()
             }
         }.onExitCommand { deck.expanded = false }

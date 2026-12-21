@@ -29,6 +29,20 @@ final class TVRemoteTests: XCTestCase {
         let started = playback.waitForExistence(timeout: 45)
         capture("NowPlaying")
         XCTAssertTrue(started, "Audio clock did not start")
+        let cinema = app.buttons["cinema-mode"]
+        XCTAssertTrue(cinema.exists)
+        remote.press(.up)
+        for _ in 0..<6 {
+            if cinema.hasFocus { break }
+            remote.press(app.buttons["collapse-song"].hasFocus ? .left : .right)
+        }
+        XCTAssertTrue(cinema.hasFocus)
+        remote.press(.select)
+        sleep(5)
+        capture("Cinema")
+        XCTAssertFalse(app.buttons["collapse-song"].exists)
+        remote.press(.menu)
+        XCTAssertTrue(app.buttons["collapse-song"].waitForExistence(timeout:5))
         remote.press(.menu)
         XCTAssertTrue(app.buttons["mini-song"].waitForExistence(timeout: 10))
         capture("MiniPlayer")
