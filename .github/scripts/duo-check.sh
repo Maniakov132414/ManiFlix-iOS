@@ -30,4 +30,4 @@ capture Outer
 .hinge/bin/hinge -t 15 open
 capture Reopen
 xcrun simctl terminate "$device" bond.maniakov.maniflix
-echo "HINGE_DEVICE=$device" >> "$GITHUB_ENV"
+xcrun simctl shutdown "$device"

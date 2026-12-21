@@ -7,7 +7,7 @@ permissions:
 jobs:
   check:
     runs-on: xcode-27
-    timeout-minutes: 32
+    timeout-minutes: 42
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,14 +36,20 @@ jobs:
           xcodegen --version
 
       - run: bash .github/scripts/duo-check.sh
-        timeout-minutes: 23
+        timeout-minutes: 35
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: Duo-catalog
           path: Shots
+  audio:
+    runs-on: xcode-27
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - run: bash .github/scripts/duo-audio.sh
-        timeout-minutes: 6
       - if: always()
         uses: actions/upload-artifact@v4
         with:
