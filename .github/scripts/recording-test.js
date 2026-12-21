@@ -1,0 +1,48 @@
+// Integration test only. Read the actual player and use its normal controls.
+const fixtures = window.testRecordings;
+const report = x => window.webkit.messageHandlers.smoke.postMessage(x);
+const begin = performance.now();
+let seeked = false, tap = false, mixed = 0, ready = false, checked = false;
+const elapsed = () => Math.round((performance.now()-begin)/1000);
+const log = setInterval(() => {
+  const deck=standby;
+  const snapshot = [elapsed(),current?.id || '',clock.currentTime,clock.readyState,
+    clock.error?.code||0,deck?.scanning||false,deck?.reason||'',deck?.plan?.start||0,
+    audioContext?.state||'',deck?.audio.readyState||0,deck?.audio.currentTime||0,
+    mixed, tap, root.querySelectorAll('#lines .active .letter-word span').length];
+  if (!ready) {
+    ready = true;
+    choose(fixtures[0],fixtures);
+  } else if (current === fixtures[0]) {
+    if (clock.paused && clock.readyState>=2 && !checked) {
+      checked=true;
+      toggle.click();
+    }
+    if (!tap && clock.currentTime>0.2 && !seeked) {
+      if (dialog.classList.contains('cover-only')) root.querySelector('#fullMic:enabled')?.click();
+      const line = root.querySelectorAll('#lines button[data-timed]:not(.breath)')[5];
+      if (line) {
+        line.click();
+        tap = clock.currentTime>5;
+      }
+    }
+    if (deck?.plan && !seeked && clock.currentTime>0 && (tap||elapsed()>=15)) {
+      seeked=true;
+      clock.currentTime=mediaLength(clock,current.duration)-30;
+    }
+    if (deck?.active && !deck.audio.paused && dialog.classList.contains('mixing')) {
+      const levels=[clock,deck.audio].map(a=>{
+        const g=mixGraphs.get(a);
+        return [g.gain.gain.value,g.eq.gain.value];
+      });
+      if (levels.every(([gain])=>gain>.025 && gain<.998) && levels.some(([,db])=>Math.abs(db)>1)) mixed++;
+      snapshot.push(levels);
+    }
+  } else if (current===fixtures[1] && !clock.paused && clock.currentTime>1) {
+    clearInterval(log);
+    report([mixed>=2 && tap ? 'PASS' : 'INCOMPLETE',...snapshot]);
+    return;
+  }
+  if (elapsed()>120) {clearInterval(log);report(['TIMEOUT',...snapshot]);return}
+  report(['STEP',...snapshot]);
+},300);

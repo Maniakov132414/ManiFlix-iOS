@@ -1,0 +1,26 @@
+name: iPhone music live playback
+on:
+  push:
+    branches: [preview/iphone-audio]
+permissions:
+  contents: read
+jobs:
+  audio:
+    runs-on: xcode-27
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Play both real streams and check lyric seek, Web Audio and handoff
+        run: |
+          python3 .github/scripts/check-iphone-audio.py
+          bash -n preview.sh
+          bash preview.sh iPhone
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iPhone-audio
+          path: Shots
+          retention-days: 3
+
