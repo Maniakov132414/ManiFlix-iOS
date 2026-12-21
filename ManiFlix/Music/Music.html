@@ -4196,14 +4196,29 @@ function tailTransition(a,b,earliest){
         if(standby!==deck||!deck.active)return;
         if(deck.plan!==p)return;
         if(clock.paused||clock.currentTime-p.start>.32){abandonMix(deck);deck.plan=planFrom(deck);return}
-        scheduleBlend(outgoing,incoming,p);
-        let lastCorrection=-1,visible=false;
+        let lastCorrection=-1,visible=false,scheduled=null;
+        const initial=a.currentTime;
         function step(){
           if(standby!==deck||!deck.active)return;
           if(a.paused||a.error||clock.seeking||clock.paused&&!clock.ended){abandonMix(deck);return}
-          const elapsed=clock.currentTime-p.start;
+          if(!scheduled){
+            // WebKit may resolve play() well before the decoder clock moves.
+            // For spectral joins, anchor on actual audio and keep the analysed end.
+            scheduled=p;
+            if(!p.beats){
+              if(p.end-clock.currentTime<.85){abandonMix(deck);return}
+              if(a.seeking||a.currentTime<=initial+.012){
+                scheduled=null;
+                mixFrame=requestAnimationFrame(step);return;
+              }
+              const start=clock.currentTime-(a.currentTime-p.cue)/p.rate;
+              scheduled={...p,start,length:p.end-start};
+            }
+            scheduleBlend(outgoing,incoming,scheduled);
+          }
+          const elapsed=clock.currentTime-scheduled.start;
           if(!visible&&elapsed>=0){showMix(deck);visible=true}
-          const progress=Math.min(1,Math.max(0,elapsed/p.length));
+          const progress=Math.min(1,Math.max(0,elapsed/scheduled.length));
           const error=p.cue+elapsed*p.rate-a.currentTime;
           if(Math.abs(error)>(p.beats ? .38:.72)||clock.readyState<3&&progress<.97){abandonMix(deck);return}
           if(progress>=1){advance();return}
