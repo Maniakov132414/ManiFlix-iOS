@@ -4,7 +4,7 @@ const report = x => window.webkit.messageHandlers.smoke.postMessage(JSON.parse(J
 const begin = performance.now();
 let seeked = false, tap = false, mixed = 0, ready = false, checked = false;
 const elapsed = () => Math.round((performance.now()-begin)/1000);
-let jumpedAt=0;
+let jumpedAt=0, mixedAudio=null, lastPosition=0;
 const samplesNearMix=[];
 const log = setInterval(() => {
   const deck=standby;
@@ -32,17 +32,18 @@ const log = setInterval(() => {
       seeked=true; jumpedAt=elapsed();
       clock.currentTime=mediaLength(clock,current.duration)-30;
     }
+    if (mixedAudio && !deck?.active) { mixed=0; mixedAudio=null; lastPosition=0; }
     if (deck?.active && !deck.audio.paused && dialog.classList.contains('mixing')) {
       const levels=[clock,deck.audio].map(a=>{
         const g=mixGraphs.get(a);
         return [g.gain.gain.value,g.eq.gain.value];
       });
-      if (levels.every(([gain])=>gain>.025 && gain<.998) && levels.some(([,db])=>Math.abs(db)>1)) mixed++;
+      if (levels.every(([gain])=>gain>.025 && gain<.998) && levels.some(([,db])=>Math.abs(db)>1)) { mixed++; mixedAudio=deck.audio; lastPosition=deck.audio.currentTime; }
       snapshot.push(levels);
     }
   } else if (current?.id===fixtures[1].id && !clock.paused && clock.currentTime>1) {
     clearInterval(log);
-    report([mixed>=2 && tap ? 'PASS' : 'INCOMPLETE',...snapshot,samplesNearMix]);
+    report([mixed>=3 && tap && clock===mixedAudio && lastPosition>.6 && clock.currentTime>=lastPosition-.05 ? 'PASS' : 'INCOMPLETE',...snapshot,samplesNearMix]);
     return;
   }
   if (elapsed()>(jumpedAt?jumpedAt+75:155)) {clearInterval(log);report(['TIMEOUT',...snapshot,samplesNearMix]);return}
