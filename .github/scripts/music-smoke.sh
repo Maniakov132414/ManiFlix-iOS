@@ -35,7 +35,7 @@ SWIFT
 python3 - <<'PY'
 from pathlib import Path
 p=Path("Preview.app/Music.html")
-s=p.read_text().replace("openMusic();\n</script>", """openMusic();
+s=p.read_text().replace("</script>", """
 // Use a PCM fixture only in the test bundle. Exercise WebKit playback,
  // seek, pause, fold, process death and resume independently of the music CDN.
 const samples=90*8000, pcm=new ArrayBuffer(44+samples*2),v=new DataView(pcm);
