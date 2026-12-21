@@ -5,7 +5,7 @@ const begin = performance.now();
 let seeked = false, tap = false, mixed = 0, ready = false, checked = false;
 const elapsed = () => Math.round((performance.now()-begin)/1000);
 let jumpedAt=0;
-const history=[];
+const samplesNearMix=[];
 const log = setInterval(() => {
   const deck=standby;
   const snapshot = [elapsed(),current?.id || '',clock.currentTime,clock.readyState,
@@ -14,7 +14,7 @@ const log = setInterval(() => {
     mixed, tap, clock.duration||0,deck?.audio.duration||0,deck?.audio.seeking||false,deck?.cued||false,deck?.active||false,deck?.failed||false,root.querySelectorAll('#lines .active .letter-word span').length];
   if (!ready) {
     ready = true;
-    choose(fixtures[0],fixtures);
+    try { choose(fixtures[0],fixtures); } catch (e) { clearInterval(log); report(["INCOMPLETE", String(e)]); }
   } else if (current?.id === fixtures[0].id) {
     if (clock.paused && clock.readyState>=2 && !checked) {
       checked=true;
@@ -42,10 +42,10 @@ const log = setInterval(() => {
     }
   } else if (current?.id===fixtures[1].id && !clock.paused && clock.currentTime>1) {
     clearInterval(log);
-    report([mixed>=2 && tap ? 'PASS' : 'INCOMPLETE',...snapshot,history]);
+    report([mixed>=2 && tap ? 'PASS' : 'INCOMPLETE',...snapshot,samplesNearMix]);
     return;
   }
-  if (elapsed()>(jumpedAt?jumpedAt+75:155)) {clearInterval(log);report(['TIMEOUT',...snapshot,history]);return}
-  if (seeked && deck?.plan && clock.currentTime > deck.plan.start - 5) { history.push(snapshot); if(history.length>32)history.shift(); }
+  if (elapsed()>(jumpedAt?jumpedAt+75:155)) {clearInterval(log);report(['TIMEOUT',...snapshot,samplesNearMix]);return}
+  if (seeked && deck?.plan && clock.currentTime > deck.plan.start - 5) { samplesNearMix.push(snapshot); if(samplesNearMix.length>32)samplesNearMix.shift(); }
   report(['STEP',...snapshot]);
 },300);

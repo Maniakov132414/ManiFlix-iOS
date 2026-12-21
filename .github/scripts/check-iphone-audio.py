@@ -28,7 +28,7 @@ done
 p=Path('ManiFlix/Music/Music.html')
 s=p.read_text()
 assert s.count('  restoreSession();')==1
-s=s.replace('  restoreSession();', Path('.github/scripts/recording-test.js').read_text()+'\n  restoreSession();')
+s=s.replace('  restoreSession();', '{\n'+Path('.github/scripts/recording-test.js').read_text()+'\n}'+'\n  restoreSession();')
 s=s.replace('\nopenMusic();','\nwindow.testRecordings='+json.dumps(json.loads(Path('.github/scripts/test-pair.json').read_text()))+';\nopenMusic();')
 assert 'window.testRecordings=[' in s
 p.write_text(s)
