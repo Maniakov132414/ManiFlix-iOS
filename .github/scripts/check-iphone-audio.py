@@ -5,12 +5,14 @@ src=Path(".github/scripts/music-smoke.sh").read_text()
 shell=src[:src.index("python3 - <<'PY'")] + src[src.index("# Listen to the actual"):src.index(" sleep 20\n capture cover")]
 shell=shell.replace('message.body as? [Any]', 'message.body as? [Any]').replace('.write(to: url)', '.write(to: url, options: .atomic)')
 shell+="""
-  dir="$(xcrun simctl get_app_container "$device" bond.maniakov.musicpreview data)"
-  report="$dir/Documents/resume.json"
+  mkdir -p Shots
+
   for i in $(seq 1 145); do
     sleep 1
+    dir="$(xcrun simctl get_app_container "$device" bond.maniakov.musicpreview data)"
+    report="$dir/Documents/resume.json"
     if [[ ! -f "$report" ]]; then continue; fi
-    cat "$report"; echo
+    cat "$report"; echo; cat "$report" >>Shots/trace.txt; echo >>Shots/trace.txt
     if grep -q '"PASS"' "$report"; then
       capture after
       exit 0

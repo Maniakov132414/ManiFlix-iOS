@@ -1,6 +1,6 @@
 // Integration test only. Read the actual player and use its normal controls.
 const fixtures = window.testRecordings;
-const report = x => window.webkit.messageHandlers.smoke.postMessage(x);
+const report = x => window.webkit.messageHandlers.smoke.postMessage(JSON.parse(JSON.stringify(x)));
 const begin = performance.now();
 let seeked = false, tap = false, mixed = 0, ready = false, checked = false;
 const elapsed = () => Math.round((performance.now()-begin)/1000);
@@ -13,7 +13,7 @@ const log = setInterval(() => {
   if (!ready) {
     ready = true;
     choose(fixtures[0],fixtures);
-  } else if (current === fixtures[0]) {
+  } else if (current?.id === fixtures[0].id) {
     if (clock.paused && clock.readyState>=2 && !checked) {
       checked=true;
       toggle.click();
@@ -38,7 +38,7 @@ const log = setInterval(() => {
       if (levels.every(([gain])=>gain>.025 && gain<.998) && levels.some(([,db])=>Math.abs(db)>1)) mixed++;
       snapshot.push(levels);
     }
-  } else if (current===fixtures[1] && !clock.paused && clock.currentTime>1) {
+  } else if (current?.id===fixtures[1].id && !clock.paused && clock.currentTime>1) {
     clearInterval(log);
     report([mixed>=2 && tap ? 'PASS' : 'INCOMPLETE',...snapshot]);
     return;

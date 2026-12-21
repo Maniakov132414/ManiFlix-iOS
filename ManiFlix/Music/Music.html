@@ -92,7 +92,7 @@ header{flex-wrap:wrap;gap:14px}form{order:3;flex-basis:100%;max-width:none}
 .dock #previous{display:grid;place-items:center}.dock #showQueue{display:none}#lyrics{padding:20px 16px}#lyrics .bar{flex-wrap:wrap}
 #lines{max-height:37vh}#lines button{font-size:23px}.bar h2{font-size:20px}
 }
-@media(prefers-reduced-motion:reduce){*{transition:none}}
+
 :host{--a:var(--mf-accent,#e5482e);--dim:var(--mf-text-muted,#a4a096);--ink:var(--mf-text,#f3efe6);--edge:var(--mf-border,#f3efe61c);--glass:var(--mf-surface,#121216);color:var(--ink);font-family:inherit}
 :host(:not(.open)) .page>:not(.player){display:none}
 :host(:not(.open)) .page{min-height:0;padding:0}
@@ -627,10 +627,8 @@ nav button[aria-pressed=true],nav button[aria-pressed=true]:hover{color:white!im
 #lyrics[data-backdrop=fluid]::before,#lyrics[data-backdrop=colors]::before{inset:50% auto auto 50%;width:155vmax;height:155vmax;filter:blur(36px) saturate(1.35);transform:translate(-50%,-50%)}
 #lyrics[data-backdrop=colors]::before{filter:blur(14vmax) saturate(2.1);background-size:125%}
 @keyframes coverDrift{from{transform:translate(-50%,-50%) rotate(0)}to{transform:translate(-50%,-50%) rotate(360deg)}}
-@media(prefers-reduced-motion:no-preference){
- #lyrics:is([data-backdrop=fluid],[data-backdrop=colors])::before{animation:coverDrift 68s linear infinite paused}
+#lyrics:is([data-backdrop=fluid],[data-backdrop=colors])::before{animation:coverDrift 68s linear infinite paused}
  #lyrics.flowing:is([data-backdrop=fluid],[data-backdrop=colors])::before{animation-play-state:running}
-}
 @media(max-width:768px) and (orientation:portrait){
  #lyrics[open].cover-only:not(.mv-playing):not([data-backdrop=fill]):not([data-backdrop=animated]) .now-cover #albumArt{
    position:relative;inset:auto;width:min(100%,calc(100dvh - 30dvh - 140px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)));
@@ -681,12 +679,10 @@ nav button[aria-pressed=true],nav button[aria-pressed=true]:hover{color:white!im
 #skinSheet .skin-list button{position:relative;width:100%;padding:9px 6px 9px 36px;min-height:44px;text-align:left;font-size:17px;border-radius:18px;display:block}
 #skinSheet .skin-list [aria-checked=true]::before{content:"";position:absolute;top:calc(50% - 8px);left:17px;width:6px;height:13px;border-right:2px solid;border-bottom:2px solid;transform:rotate(36deg)}
 @media(hover:hover){#skinSheet .skin-list button:hover{background:#ffffff22}}
-@media(prefers-reduced-motion:no-preference){
- @keyframes mf-sheet-up{from{bottom:-55dvh}}
+@keyframes mf-sheet-up{from{bottom:-55dvh}}
  @keyframes mf-menu-in{from{opacity:0;scale:.97}}
  #skinSheet[open]{animation:mf-sheet-up .26s cubic-bezier(.19,.9,.27,1)}
  #skinSheet .skin-list{animation:mf-menu-in .14s ease-out}
-}
 @media(min-width:769px){
  #skinSheet{inset:0;margin:auto;min-height:320px;border-radius:30px}
 }
@@ -707,7 +703,7 @@ nav button[aria-pressed=true],nav button[aria-pressed=true]:hover{color:white!im
 #lyrics[data-backdrop=photo]::before{background:var(--photo) center / cover;opacity:.95;filter:none;transform:none}
 #mfSpectrum{display:none;pointer-events:none;position:absolute;z-index:-1;bottom:0;left:0;width:100%;height:46%;opacity:.38}
 #lyrics[data-backdrop=visual] #mfSpectrum{display:block}
-@media(prefers-reduced-motion:reduce){#lyrics[data-backdrop=visual] #mfSpectrum{display:none}}
+
 
 #songMenu{
   width:min(268px,calc(100vw - 28px));max-height:min(386px,49dvh);
@@ -776,9 +772,7 @@ nav button[aria-pressed=true],nav button[aria-pressed=true]:hover{color:white!im
 @media(max-width:768px) and (orientation:portrait){
  #lyrics[open]:not(.mv-playing) .timeline .mix-label{top:30px}
 }
-@media(prefers-reduced-motion:reduce){
- :is(#lyrics,#compact).mixing .time-track .played::after,#lyrics.mixing .timeline .mix-label{animation:none}
-}
+
 
 @media(max-width:650px){
  #songMenu:has(#lessPane:not([hidden])) > :not(:has(#lessPane)),
@@ -895,7 +889,7 @@ nav button[aria-pressed=true],nav button[aria-pressed=true]:hover{color:white!im
 #lyrics.cinema[open] button:focus-visible{outline:3px solid #fff;outline-offset:4px}
 #lyrics.cinema[open] #closeLyrics{z-index:4;background:#11131b55}
 @media(max-height:460px){#lyrics.cinema[open]:not(.cine-idle) .cine-caption{transform:translateY(-116px)}#lyrics.cinema[open] #deskSound{display:none}}
-@media(prefers-reduced-motion:reduce){#lyrics.cinema *{transition:none!important}}
+
 </style>
 <aside id="compact" aria-label="Đang phát" hidden>
   <div class="mini-info"><button id="miniOpen" aria-label="Mở trình phát"><span class="mini-art"><img alt="" referrerpolicy="no-referrer"></span><span><strong></strong><small></small></span></button>
@@ -1661,7 +1655,6 @@ function startManiFlixMusic(root) {
     return out.sort((a,b)=>a.start-b.start);
   }
   const dialog=$('#lyrics'),block=$('#lines');
-  const motion=matchMedia('(prefers-reduced-motion:reduce)');
   let frame=0,scrollTimer;
   const artwork=$('#albumArt'),wash=$('#artWash');
   let artJob, loop, paintTimer, artId, artTimeout;
@@ -1695,7 +1688,7 @@ function startManiFlixMusic(root) {
     const moving=dialog.open&&mode==='song'&&!clock.paused&&!document.hidden;
     dialog.classList.toggle('flowing',moving);
 
-    if(skin==='visual'&&moving&&!motion.matches)startSpectrum();
+    if(skin==='visual'&&moving)startSpectrum();
     else if(spectrumFrame){cancelAnimationFrame(spectrumFrame);spectrumFrame=0}
   }
   const spectrum=node('canvas');
@@ -1859,7 +1852,7 @@ function startManiFlixMusic(root) {
   function refreshArtwork(){
     applySkin();
     if(primary!=='animated'){stopArtwork();return}
-    if(!current||(!dialog.open&&mini.hidden)||mode!=='song'||motion.matches||navigator.connection?.saveData){stopArtwork();return}
+    if(!current||(!dialog.open&&mini.hidden)||mode!=='song'||navigator.connection?.saveData){stopArtwork();return}
     if(document.hidden){loop?.pause();clearInterval(paintTimer);return}
     if(artId===current.id){
       if(loop){
@@ -1948,7 +1941,6 @@ function startManiFlixMusic(root) {
     }).catch(()=>{}).finally(()=>clearTimeout(timeout));
   }
   document.addEventListener('visibilitychange',refreshArtwork);
-  motion.addEventListener?.('change',refreshArtwork);
   const expand=$('#expandLyrics');
   function focusLyrics(on){
     dialog.classList.toggle('lyric-focus',on);
@@ -4000,7 +3992,7 @@ function tailTransition(a,b,earliest){
   function hideMix(complete=false){
     const release=el=>{
       if(!el)return;
-      if(!complete||motion.matches){el.remove();return}
+      if(!complete){el.remove();return}
       el.classList.add('releasing');
       const fade=el.animate([{opacity:getComputedStyle(el).opacity},{opacity:0}],{duration:570,easing:'ease-in-out',fill:'forwards'});
       fade.onfinish=()=>el.remove();
@@ -4200,7 +4192,7 @@ function tailTransition(a,b,earliest){
             const rate=a.playbackRate+(target-a.playbackRate)*.4;
             if(Math.abs(a.playbackRate-rate)>.004)a.playbackRate=rate;
           }
-          const blend=motion.matches?Number(progress>=.5):progress*progress*(3-2*progress);
+          const blend=progress*progress*(3-2*progress);
           if(deck.scene)deck.scene.style.opacity=blend.toFixed(4);
           if(deck.nextArt)deck.nextArt.style.opacity=blend.toFixed(4);
           for(const cover of [artwork,$('.mini-art')])cover.style.setProperty('--mix',blend.toFixed(4));
@@ -4277,7 +4269,7 @@ function tailTransition(a,b,earliest){
     if(view==='recent')draw(recent);
     live=false;seeking=false;toggle.disabled=false;loadLines();markMode('song');refreshMV();
     reflectVolume();updateBuffer();displayClock();
-    if(deck.active&&!motion.matches){
+    if(deck.active){
       for(const el of [$('#nowTitle'),$('#nowSinger'),$('#miniOpen strong'),$('#miniOpen small')]){
         el.animate([{opacity:.12,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:350,easing:'ease-out'});
       }
