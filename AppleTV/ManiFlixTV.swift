@@ -7,7 +7,7 @@ struct ManiFlixTV: App {
         WindowGroup {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-verifyMusic") {
-                TVMusic().preferredColorScheme(.dark)
+                MusicCheck().preferredColorScheme(.dark)
             } else { Cinema().preferredColorScheme(.dark) }
             #else
             Cinema().preferredColorScheme(.dark)
@@ -15,6 +15,16 @@ struct ManiFlixTV: App {
         }
     }
 }
+
+#if DEBUG
+private struct MusicCheck: View {
+    @State private var active = true
+    var body: some View {
+        if active { TVMusic(onBack: { active = false }) }
+        else { Cinema() }
+    }
+}
+#endif
 
 private enum SectionTV: String, CaseIterable {
     case discover = "Khám phá", movies = "Phim lẻ", series = "Phim bộ", anime = "Hoạt hình", saved = "Tủ phim", music = "Nhạc", search = "Tìm"
@@ -100,21 +110,16 @@ private struct Headline: View {
 struct TVSearchField: View {
     let prompt: String
     @Binding var text: String
-    @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 16) {
             Image(systemName: "magnifyingglass")
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
-                .focused($focused)
+                .focusEffectDisabled()
                 .accessibilityLabel(prompt)
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 26)
         .frame(height: 76)
-        .background(.white.opacity(focused ? 0.22 : 0.12), in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(focused ? 0.95 : 0.22), lineWidth: focused ? 4 : 2))
     }
 }
 
@@ -223,9 +228,35 @@ private struct Catalog: View {
     }
 }
 
+private extension Episode {
+    // Match a named episode across providers even if one numbers it 03 and another 3.
+    var key: String? {
+        guard let name, !name.isEmpty else { return nil }
+        let value = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !value.isEmpty else { return nil }
+        let digits = value.replacingOccurrences(of: #"^(tập|episode|ep)\s*"#, with: "", options: .regularExpression)
+        if let index = Int(digits) { return "ep-\(index)" }
+        return value
+    }
+}
+
 private struct Stream: Identifiable {
-    let url: URL
+    let urls: [URL]
     let id = UUID()
+
+    init(url: URL, sources: [Source]) {
+        var candidates = [url]
+        if let selected = sources.lazy.flatMap({ $0.server_data }).first(where: { Library.stream($0.link_m3u8) == url }),
+           let name = selected.key {
+            for source in sources {
+                let matches = source.server_data.filter { $0.key == name }
+                guard matches.count == 1, let other = Library.stream(matches[0].link_m3u8),
+                      !candidates.contains(other) else { continue }
+                candidates.append(other)
+            }
+        }
+        urls = candidates
+    }
 }
 
 private struct EpisodeStyle: ButtonStyle {
@@ -271,7 +302,7 @@ private struct FilmScreen: View {
                     }
                     HStack(spacing: 35) {
                         if let url = firstURL {
-                            Button { stream = Stream(url: url) } label: {
+                            Button { stream = Stream(url: url, sources: sources) } label: {
                                 Label("Xem ngay", systemImage: "play.fill")
                             }.accessibilityIdentifier("play-first")
                         }
@@ -308,7 +339,7 @@ private struct FilmScreen: View {
             .padding(.horizontal, 36).padding(.top, 16)
         }.task { await fetch() }
         .fullScreenCover(item: $stream) { item in
-            TVPlayer(url: item.url)
+            TVPlayer(urls: item.urls)
                 .ignoresSafeArea()
                 .onExitCommand { stream = nil }
         }
@@ -319,7 +350,7 @@ private struct FilmScreen: View {
                 if let url = Library.stream(episode.link_m3u8) {
                     let title = episode.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     Button(title.isEmpty ? "Tập \(index + 1)" : title) {
-                        stream = Stream(url: url)
+                        stream = Stream(url: url, sources: sources)
                     }.buttonStyle(EpisodeStyle())
                         .accessibilityIdentifier("episode-\(index)")
                 }
@@ -346,13 +377,53 @@ private struct TVCaption: View {
 }
 
 private struct TVPlayer: UIViewControllerRepresentable {
-    let url: URL
-    func makeCoordinator() -> SubtitleClock { SubtitleClock() }
+    let urls: [URL]
+
+    @MainActor final class Playback {
+        let clock = SubtitleClock()
+        private var observation: NSKeyValueObservation?
+        private var pending = ArraySlice<URL>()
+        private(set) var exhausted = false
+
+        func start(_ urls: [URL], in player: AVPlayer) {
+            pending = urls[...]
+            advance(player)
+        }
+
+        private func advance(_ player: AVPlayer) {
+            observation = nil
+            guard let url = pending.popFirst() else { exhausted = true; return }
+            let item = AVPlayerItem(url: url)
+            observation = item.observe(\.status, options: [.new]) { [weak self, weak player] item, _ in
+                Task { @MainActor in
+                    guard let self, let player, player.currentItem === item else { return }
+                    if item.status == .failed {
+                        self.advance(player)
+                    } else if item.status == .readyToPlay {
+                        // Only retry startup. Never restart a movie in the middle.
+                        self.observation = nil
+                        self.exhausted = true
+                    }
+                }
+            }
+            player.replaceCurrentItem(with: item)
+            clock.attach(item)
+            player.play()
+        }
+
+        func stop() {
+            observation = nil
+            pending = []
+            clock.attach(nil)
+        }
+    }
+    func makeCoordinator() -> Playback { Playback() }
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
-        controller.player = AVPlayer(url: url)
-        let clock = context.coordinator
-        clock.attach(controller.player?.currentItem)
+        let player = AVPlayer()
+        controller.player = player
+        let playback = context.coordinator
+        let clock = playback.clock
         if let overlay = controller.contentOverlayView {
             let host = UIHostingController(rootView: TVCaption(clock: clock))
             controller.addChild(host)
@@ -372,7 +443,7 @@ private struct TVPlayer: UIViewControllerRepresentable {
             })
         }
         controller.transportBarCustomMenuItems = [UIMenu(title: "Độ trễ phụ đề", image: UIImage(systemName: "clock.arrow.2.circlepath"), children: [menu])]
-        controller.player?.play()
+        playback.start(urls, in: player)
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-verifyPlayback") {
             Task { @MainActor [weak controller] in
@@ -384,7 +455,7 @@ private struct TVPlayer: UIViewControllerRepresentable {
                         controller.view.accessibilityIdentifier = "video-playing"
                         return
                     }
-                    if let error = player.currentItem?.error as NSError? {
+                    if playback.exhausted, let error = player.currentItem?.error as NSError? {
                         controller.view.isAccessibilityElement = true
                         controller.view.accessibilityIdentifier = "player-error-\(error.domain)-\(error.code)"
                         return
@@ -396,8 +467,8 @@ private struct TVPlayer: UIViewControllerRepresentable {
         return controller
     }
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {}
-    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: SubtitleClock) {
-        coordinator.attach(nil)
+    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: Playback) {
+        coordinator.stop()
         controller.player?.pause()
         controller.player = nil
     }

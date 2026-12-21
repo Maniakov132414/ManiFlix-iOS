@@ -47,6 +47,9 @@ final class TVRemoteTests: XCTestCase {
         remote.press(.menu)
         XCTAssertTrue(app.buttons["mini-song"].waitForExistence(timeout: 10), "Player did not collapse after leaving Cinema")
         capture("MiniPlayer")
+        XCTAssertTrue(app.buttons["music-back"].exists)
+        remote.press(.menu)
+        XCTAssertTrue(app.buttons["music-back"].waitForNonExistence(timeout: 6))
     }
 
     func testOpenAndSave() {
