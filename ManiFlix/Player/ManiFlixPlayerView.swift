@@ -199,6 +199,9 @@ struct ManiFlixPlayerView: View {
                 .clipped()
                 .ignoresSafeArea(edges: engine.aspectMode == .edgeFill ? .all : [])
 
+            ShiftedCaption(clock: engine.subtitleClock, color: Color(hex: prefs.subtitleColorHex),
+                           size: 18 * CGFloat(prefs.subtitleScale) / 100,
+                           bottom: prefs.subtitlePosition == .low ? 12 : (prefs.subtitlePosition == .high ? 74 : 40))
             GeometryReader { geo in
                 let actualLandscape = geo.size.width > geo.size.height
                 gestureLayer(in: geo.size)
@@ -1206,6 +1209,9 @@ struct ManiFlixPlayerView: View {
 
     @ViewBuilder
     private var subtitleLanguageControls: some View {
+        if !engine.availableSubtitles.isEmpty {
+            SubtitleTimingControls(clock: engine.subtitleClock)
+        }
         if engine.availableSubtitles.isEmpty {
             Text("Tập này sử dụng phụ đề nhúng sẵn hoặc chưa có track phụ đề rời.")
                 .font(.caption)

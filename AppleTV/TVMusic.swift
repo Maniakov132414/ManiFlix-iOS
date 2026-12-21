@@ -39,6 +39,10 @@ private final class Deck: ObservableObject {
     @Published var lyrics = [LRCLine]()
     @Published var expanded = false
     private var player = AVPlayer()
+    var presentationTime: Double {
+        let t = player.currentTime().seconds
+        return t.isFinite ? t : state.seconds
+    }
     var hasItem: Bool { player.currentItem != nil }
     private var missedCue = false
     @Published var overlap = 0.0
@@ -395,30 +399,81 @@ private struct Cover: View {
     }
 }
 
+@MainActor
 private struct LyricText: View {
     let row: LRCLine
-    let time: Double
+    let end: Double
     let active: Bool
+    let deck: Deck
+    private func highlighted(at time: Double) -> Text {
+        let words = row.words.isEmpty ? [LRCWord(start: row.start, end: end, text: row.text)] : row.words
+        var result = Text("")
+        for (i,word) in words.enumerated() {
+            let letters = Array(word.text)
+            let count = Double(max(1,letters.count))
+            let stop = word.end ?? (i + 1 < words.count ? words[i+1].start : end)
+            let duration = min(max(stop - word.start, 0.08), max(count * 0.35, 2))
+            let held = duration > max(0.85, count * 0.22) && !word.text.trimmingCharacters(in: .whitespaces).contains(" ")
+            let vowel = held ? letters.lastIndex {
+                let plain = String($0).folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+                return "aeiouy".contains(plain)
+            } : nil
+            let unit = vowel == nil ? duration / count : 0.14
+            var at = word.start
+            for (j,ch) in letters.enumerated() {
+                let span = unit + (vowel == j ? duration - count * unit : 0)
+                let width = max(0.32, span + 0.09)
+                let phase = max(0, min(1, (time - at - span/2)/width + 0.5))
+                let pulse = pow(sin(phase * Double.pi), 2)
+                let height = vowel == j ? 12.0 : 3.2 + min(2, span * 10)
+                result = result + Text(String(ch))
+                    .foregroundColor(.white.opacity(phase > 0 ? 1 : 0.52))
+                    .baselineOffset(CGFloat(pulse * height))
+                at += span
+            }
+        }
+        return result
+    }
     var body: some View {
         Group {
-            if active && !row.words.isEmpty {
-                row.words.enumerated().reduce(Text("")) { result, pair in
-                    result + Text(pair.element.text)
-                        .foregroundColor(pair.element.start <= time ? .white : .white.opacity(0.52))
-                        .baselineOffset(row.activeWord(at: time) == pair.offset ? 5 : 0)
+            if active {
+                TimelineView(.animation(minimumInterval: 1.0/45, paused: !deck.playing)) { _ in
+                    highlighted(at: deck.presentationTime)
                 }
             } else {
-                Text(row.text).foregroundColor(active ? .white : .white.opacity(0.52))
+                Text(row.text).foregroundColor(.white.opacity(0.52))
             }
         }
         .font(.system(size: 46, weight: .bold))
         .multilineTextAlignment(.leading)
         .shadow(color: .white.opacity(active ? 0.24 : 0), radius: 11)
-        .animation(.easeInOut(duration: 0.2), value: row.activeWord(at: time))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
+@MainActor
+private struct Interlude: View {
+    let deck: Deck
+    let start: Double
+    let end: Double
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0/45, paused: !deck.playing)) { _ in
+            let duration = max(end - start, 0.1)
+            let cycles = max(1, (duration / 2.6).rounded())
+            let phase = ((deck.presentationTime - start) * cycles / duration).truncatingRemainder(dividingBy: 1)
+            HStack(spacing: 13) {
+                ForEach(0..<3, id: \.self) { i in
+                    let t = max(0.0, min(1.0, (phase - Double(i) * 0.245) / 0.51))
+                    let lift = pow(sin(t * Double.pi), 2)
+                    Circle().fill(.white).frame(width: 15, height: 15)
+                        .shadow(color: .white.opacity(lift), radius: 12)
+                        .opacity(0.4 + lift * 0.6).scaleEffect(1 + 0.38 * lift)
+                        .offset(y: -13 * lift)
+                }
+            }.padding(.vertical, 16).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
 @MainActor
 struct TVMusic: View {
     @StateObject private var deck = Deck()
@@ -648,9 +703,14 @@ struct TVMusic: View {
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 35) {
-                    ForEach(deck.lyrics) { row in
+                    ForEach(Array(deck.lyrics.enumerated()), id: \.element.id) { index, row in
+                        let previousEnd = index == 0 ? 0.0 : (deck.lyrics[index - 1].words.last?.end ?? row.start)
+                        let next = index + 1 < deck.lyrics.count ? deck.lyrics[index + 1].start : deck.duration
+                        if row.start - previousEnd >= 3.8 && deck.state.seconds >= previousEnd && deck.state.seconds < row.start {
+                            Interlude(deck: deck, start: previousEnd, end: row.start)
+                        }
                         Button { deck.seek(row.start) } label: {
-                            LyricText(row: row, time: deck.state.seconds, active: line == row.id)
+                            LyricText(row: row, end: next, active: line == row.id, deck: deck)
                         }.buttonStyle(.plain).id(row.id)
                     }
                 }.padding(.vertical, 190).padding(.horizontal, 28)

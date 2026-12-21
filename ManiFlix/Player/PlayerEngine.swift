@@ -119,6 +119,7 @@ final class PlayerEngine: NSObject, ObservableObject {
     var closingExplicitly: Bool = false
 
     let player = AVPlayer()
+    let subtitleClock = SubtitleClock()
     let playerLayer = AVPlayerLayer()
 
     private var pipController: AVPictureInPictureController?
@@ -434,6 +435,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         item.preferredForwardBufferDuration = 8
         player.automaticallyWaitsToMinimizeStalling = true
 
+        subtitleClock.attach(item)
         player.replaceCurrentItem(with: item)
         attachItemObservers(item: item)
         player.play()
@@ -1164,6 +1166,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         cleanupObservers()
         pipPossibleObserver?.invalidate()
         pipPossibleObserver = nil
+        subtitleClock.attach(nil)
         player.replaceCurrentItem(with: nil)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         LiveActivityManager.shared.endAll()

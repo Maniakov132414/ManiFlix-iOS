@@ -308,11 +308,45 @@ private struct FilmScreen: View {
     }
 }
 
+private struct TVCaption: View {
+    @ObservedObject var clock: SubtitleClock
+    var body: some View {
+        if !clock.text.isEmpty {
+            Text(clock.text).font(.system(size: 42, weight: .medium))
+                .foregroundStyle(.white).multilineTextAlignment(.center)
+                .padding(8).background(.black.opacity(0.6)).padding(.bottom, 86)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        }
+    }
+}
+
 private struct TVPlayer: UIViewControllerRepresentable {
     let url: URL
+    func makeCoordinator() -> SubtitleClock { SubtitleClock() }
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
         controller.player = AVPlayer(url: url)
+        let clock = context.coordinator
+        clock.attach(controller.player?.currentItem)
+        if let overlay = controller.contentOverlayView {
+            let host = UIHostingController(rootView: TVCaption(clock: clock))
+            controller.addChild(host)
+            host.view.backgroundColor = .clear
+            host.view.isUserInteractionEnabled = false
+            host.view.frame = overlay.bounds
+            host.view.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+            overlay.addSubview(host.view)
+            host.didMove(toParent: controller)
+        }
+        let menu = UIDeferredMenuElement.uncached { completion in
+            let steps: [(String, Double?)] = [("Sớm hơn 0.5 s", -0.5), ("Đặt lại", nil), ("Trễ hơn 0.5 s", 0.5)]
+            completion(steps.map { name, step in
+                UIAction(title: name + "   ·   " + clock.label) { _ in
+                    clock.set(step.map { clock.delay + $0 } ?? 0)
+                }
+            })
+        }
+        controller.transportBarCustomMenuItems = [UIMenu(title: "Độ trễ phụ đề", image: UIImage(systemName: "clock.arrow.2.circlepath"), children: [menu])]
         controller.player?.play()
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-verifyPlayback") {
@@ -337,7 +371,8 @@ private struct TVPlayer: UIViewControllerRepresentable {
         return controller
     }
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {}
-    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: ()) {
+    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: SubtitleClock) {
+        coordinator.attach(nil)
         controller.player?.pause()
         controller.player = nil
     }
