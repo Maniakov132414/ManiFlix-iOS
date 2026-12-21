@@ -863,6 +863,44 @@ nav button[aria-pressed=true],nav button[aria-pressed=true]:hover{color:white!im
 .cue-import option{background:#202024}
 .cue-import button:last-child{background:white;color:black}
 .cue-import :is(small,span){font-size:13px;color:#ccc}
+/* Cinema uses the same player and the same media clock. */
+#lyrics #cinemaToggle{position:absolute;top:calc(16px + env(safe-area-inset-top,0px));right:calc(clamp(14px,3vw,48px) + 50px);width:40px;height:40px;padding:9px;display:grid;place-items:center;background:#11131b55;backdrop-filter:blur(18px);border-radius:50%;color:white;z-index:5}
+#lyrics #cinemaToggle:hover,#lyrics #cinemaToggle:focus-visible{background:#ffffff40}
+#lyrics #cinemaToggle svg{width:21px;height:21px}
+#lyrics:is(.mv-playing,.standalone,.lyric-focus) #cinemaToggle,#cinemaStage{display:none}
+@media(max-width:620px) and (orientation:portrait){#lyrics:not(.cinema) #cinemaToggle{display:none}}
+#lyrics.cinema[open]{display:block;isolation:isolate;padding:0;background:#101117}
+#lyrics.cinema[open] :is(.mode-switch,.verse,.now-cover,#mfSeasonalCanvas,#mfSpectrum,#trackNotice,#artWash,.incoming-scene){display:none!important}
+#lyrics.cinema[open] :is(.stage,.now-art){display:contents!important}
+#lyrics.cinema[open] #cinemaStage{display:block;position:absolute;inset:0;overflow:hidden;isolation:isolate;background:linear-gradient(var(--cinema-mode-bg-color-from,#242933),var(--cinema-mode-bg-color-to,#13141a));z-index:0}
+#cinemaStage :is(img.cine-art,video,.cinema-next){position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 45%;pointer-events:none;transition:opacity .45s,filter .45s}
+#cinemaStage .cine-art{z-index:0;opacity:.94}
+#cinemaStage video{z-index:1;opacity:0}
+#cinemaStage video.loaded{opacity:1}
+#cinemaStage video[data-source=track]{object-fit:contain}
+#lyrics[data-motion=track] #cinemaStage .cine-art{filter:blur(45px) brightness(.68);transform:scale(1.18)}
+#cinemaStage .cinema-next{z-index:2;transition:none;opacity:0}
+#cinemaStage:after{content:"";position:absolute;inset:0;z-index:3;background:linear-gradient(180deg,#0002,transparent 29%,transparent 49%,#0003 65%,#03050aba 100%),linear-gradient(42deg,#0006,transparent 44%);pointer-events:none}
+#cinemaStage .cine-caption{position:absolute;z-index:4;display:flex;gap:clamp(14px,1.5vw,30px);align-items:center;left:max(5.6vw,env(safe-area-inset-left,0px));bottom:max(6.5vh,env(safe-area-inset-bottom,0px));max-width:86%;transition:transform .35s;text-shadow:0 2px 14px #0008}
+#cinemaStage .cine-caption img{width:clamp(54px,7.8vw,150px);aspect-ratio:1;border-radius:9%;box-shadow:0 4px 20px #0003}
+#cinemaStage .cine-caption div{min-width:0}
+#cinemaStage .cine-caption :is(strong,small){display:block;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;letter-spacing:-.025em;line-height:1.25;color:white}
+#cinemaStage .cine-caption strong{font-size:clamp(22px,2.6vw,56px);font-weight:780}
+#cinemaStage .cine-caption small{font-size:clamp(15px,1.65vw,34px);opacity:.78;margin-top:.23em}
+#lyrics.cinema[open]:not(.cine-idle) .cine-caption{transform:translateY(calc(-1 * min(123px,21vh)))}
+#lyrics.cinema[open] .stage .now-art :is(.timeline,.song-options){position:absolute;left:5.6%;right:5.6%;width:88.8%;max-width:none;z-index:4;display:flex;align-items:center;justify-content:center;gap:clamp(10px,1.6vw,30px);margin:0;transform:none;padding:0}
+#lyrics.cinema[open] .stage .now-art .timeline{bottom:calc(max(3dvh,env(safe-area-inset-bottom,0px)) + 70px);font-size:15px}
+#lyrics.cinema[open] .timeline .time-track{flex:1;min-width:0}
+#lyrics.cinema[open] .stage .now-art .song-options{bottom:max(3dvh,env(safe-area-inset-bottom,0px));height:54px}
+#lyrics.cinema[open] .song-options button{background:#14151b78;backdrop-filter:blur(18px)}
+#lyrics.cinema[open] .song-options #songPlay{background:white;color:#17171c}
+#lyrics.cinema[open] :is(#cinemaToggle,#closeLyrics,#deskSound,.timeline,.song-options){transition:opacity .35s}
+#lyrics.cinema.cine-idle[open]{cursor:none}
+#lyrics.cinema.cine-idle[open] :is(#cinemaToggle,#closeLyrics,#deskSound,.timeline,.song-options){opacity:0;pointer-events:none}
+#lyrics.cinema[open] button:focus-visible{outline:3px solid #fff;outline-offset:4px}
+#lyrics.cinema[open] #closeLyrics{z-index:4;background:#11131b55}
+@media(max-height:460px){#lyrics.cinema[open]:not(.cine-idle) .cine-caption{transform:translateY(-116px)}#lyrics.cinema[open] #deskSound{display:none}}
+@media(prefers-reduced-motion:reduce){#lyrics.cinema *{transition:none!important}}
 </style>
 <aside id="compact" aria-label="Đang phát" hidden>
   <div class="mini-info"><button id="miniOpen" aria-label="Mở trình phát"><span class="mini-art"><img alt="" referrerpolicy="no-referrer"></span><span><strong></strong><small></small></span></button>
@@ -895,6 +933,11 @@ nav button[aria-pressed=true],nav button[aria-pressed=true]:hover{color:white!im
 <nav aria-label="Thư viện"><button id="charts">Top 100 Việt Nam</button><button id="world">Top 100 Mỹ</button><button id="liked">Yêu thích</button><button id="recent">Đã mở</button></nav>
 <dialog id="lyrics" aria-label="Trình phát">
 <canvas hidden id="artWash" width="72" height="72" aria-hidden="true"></canvas>
+<div id="cinemaStage" aria-hidden="true">
+ <img class="cine-art mix-large" alt="" referrerpolicy="no-referrer">
+ <div class="cine-caption"><img alt="" referrerpolicy="no-referrer"><div><strong></strong><small></small></div></div>
+</div>
+<button id="cinemaToggle" type="button" aria-pressed="false" aria-keyshortcuts="C" aria-label="Cinema Mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9V4h6m6 0h6v5M3 15v5h6m6 0h6v-5"/></svg></button>
 <div id="deskSound">
 <button id="deskMute" data-icon="volume" aria-label="Tắt tiếng"></button>
 <input id="deskVolume" type="range" min="0" max="1" step=".01" value="1" aria-label="Âm lượng">
@@ -1199,6 +1242,7 @@ function startManiFlixMusic(root) {
     a.addEventListener(ev,()=>{
       if(a!==clock||mode!=='song'||!current)return;
       if(ev==='playing')note.textContent='';
+      if((ev==='playing'||ev==='pause')&&inCinema())wakeCinema();
       capturePosition(ev);
       displayClock();
     });
@@ -1259,7 +1303,7 @@ function startManiFlixMusic(root) {
   function markMode(next){
     mode=next;
     const mv=next==='mv';
-    if(mv)stopScroll();
+    if(mv){cinema(false);stopScroll()}else paintCinema();
     dialog.classList.toggle('mv-playing',mv);
     for(const name of ['song','mv'])tabs[name].setAttribute('aria-pressed',String(name===mode));
     if(mv){hideSources();focusLyrics(false)}
@@ -1824,7 +1868,7 @@ function startManiFlixMusic(root) {
     if(document.hidden){loop?.pause();clearInterval(paintTimer);return}
     if(artId===current.id){
       if(loop){
-        const target=dialog.open?artwork:$('.mini-art');
+        const target=videoTarget();
         if(loop.parentNode!==target)target.append(loop);
         if(loop.paused)loop.play().catch(()=>{});
       }
@@ -1844,7 +1888,7 @@ function startManiFlixMusic(root) {
       const trackURL='/api/music/track-art?id='+encodeURIComponent(artId);
       if(data.trackClip===artId)urls.unshift(trackURL);
       if(!urls.length)return;
-      loop=v;(dialog.open?artwork:$('.mini-art')).append(v);
+      loop=v;videoTarget().append(v);
       const ctx=wash.getContext('2d',{alpha:false});
       // Playback events alone don't prove there are different frames.
       const probe=document.createElement('canvas');
@@ -1923,6 +1967,97 @@ function startManiFlixMusic(root) {
     if(live)requestAnimationFrame(centerLine);
   }
   let ownedFull=false;
+  const cinemaBtn=$('#cinemaToggle'),cinemaStage=$('#cinemaStage');
+  const inCinema=()=>dialog.classList.contains('cinema');
+  let cinemaFull=false,idleTimer,cinemaSong=null;
+  const videoTarget=()=>!dialog.open?$('.mini-art'):inCinema()?cinemaStage:artwork;
+  function paintCinema(){
+    if(!inCinema()||!current||cinemaSong===current.id)return;
+    cinemaSong=current.id;
+    const pic=$('#cinemaStage .cine-art');
+    art(pic,current);
+    const thumb=$('#cinemaStage .cine-caption img');
+    art(thumb,current);
+    const tint=new Image(),id=current.id;
+    for(const key of ['from','to'])cinemaStage.style.removeProperty('--cinema-mode-bg-color-'+key);
+    tint.crossOrigin='anonymous';
+    tint.onload=()=>{
+      if(cinemaSong!==id||!inCinema())return;
+      try{
+        const tile=document.createElement('canvas');
+        tile.width=1;tile.height=2;
+        const ctx=tile.getContext('2d');
+        ctx.drawImage(tint,0,0,1,2);
+        const rgb=ctx.getImageData(0,0,1,2).data;
+        ['from','to'].forEach((key,i)=>{
+          const c=[...rgb.slice(i*4,i*4+3)].map(x=>Math.round(9+x*(i ? .24 : .42)));
+          cinemaStage.style.setProperty('--cinema-mode-bg-color-'+key,'rgb('+c.join(',')+')');
+        });
+      }catch{}
+    };
+    if(current.cover)tint.src=thumb.src;
+    $('#cinemaStage strong').textContent=current.title;
+    $('#cinemaStage small').textContent=current.artist;
+  }
+  function wakeCinema(){
+    clearTimeout(idleTimer);
+    dialog.classList.remove('cine-idle');
+    if(inCinema()&&!clock.paused)idleTimer=setTimeout(()=>{
+      if(inCinema()&&!clock.paused&&!optionsBox.matches(':focus-within')&&pop.hidden)
+        dialog.classList.add('cine-idle');
+    },3100);
+  }
+  function cinema(on){
+    if(on===inCinema())return;
+    if(on&&(!dialog.open||mode!=='song'||!current))return;
+    hideMenu();hideSources();focusLyrics(false);
+    dialog.classList.toggle('cinema',on);
+    cinemaBtn.setAttribute('aria-pressed',String(on));
+    cinemaBtn.title=on?tr('Thoát chế độ điện ảnh','Exit Cinema Mode'):tr('Chế độ điện ảnh','Cinema Mode');
+    cinemaBtn.setAttribute('aria-label',cinemaBtn.title);
+    cinemaBtn.querySelector('path').setAttribute('d',on?'M8 3v5H3m13-5v5h5M3 16h5v5m8 0v-5h5':'M3 9V4h6m6 0h6v5M3 15v5h6m6 0h6v-5');
+    if(on){
+      paintCinema();
+      if(!document.fullscreenElement&&document.fullscreenEnabled){
+        cinemaFull=true;
+        document.documentElement.requestFullscreen().then(()=>{
+          if(!inCinema()&&document.fullscreenElement===document.documentElement)document.exitFullscreen().catch(()=>{});
+        }).catch(()=>{cinemaFull=false});
+      }
+    }else{
+      if(cinemaFull&&document.fullscreenElement===document.documentElement)document.exitFullscreen().catch(()=>{});
+      cinemaFull=false;cinemaSong=null;
+      if(dialog.open)requestAnimationFrame(centerLine);
+    }
+    window.webkit?.messageHandlers?.mfCinema?.postMessage(on);
+    if(parent!==window&&location.origin!=='null')parent.postMessage({mfCinema:on},location.origin);
+    window.dispatchEvent(new CustomEvent('mfCinema',{detail:on}));
+    wakeCinema();refreshArtwork();
+    if(dialog.open)cinemaBtn.focus({preventScroll:true});
+  }
+  cinemaBtn.title=tr('Chế độ điện ảnh','Cinema Mode');
+  cinemaBtn.setAttribute('aria-label',cinemaBtn.title);
+  cinemaBtn.onclick=()=>cinema(!inCinema());
+  document.addEventListener('fullscreenchange',()=>{if(cinemaFull&&!document.fullscreenElement)cinema(false)});
+  for(const name of ['pointermove','pointerdown','focusin'])dialog.addEventListener(name,()=>{if(inCinema())wakeCinema()});
+  dialog.addEventListener('keydown',e=>{
+    if(e.defaultPrevented||e.target.closest('input,textarea,[role=menu],dialog:not(#lyrics)')||!pop.hidden||!optionsBox.hidden)return;
+    if(e.altKey||e.ctrlKey||e.metaKey)return;
+    const active=inCinema();
+    if(active)wakeCinema();
+    if(e.code==='KeyC'&&!e.repeat)cinema(!active);
+    else if(active&&['Escape','Backspace','GoBack','BrowserBack'].includes(e.key))cinema(false);
+    else if(active&&e.code==='Space'&&!e.repeat)toggle.click();
+    else if(active&&['ArrowLeft','ArrowRight'].includes(e.key)){
+      const btn=[cinemaBtn,$('#previous'),toggle,$('#next'),$('#fullMic'),$('#fullQueue'),$('#fullMore'),$('#closeLyrics')].filter(b=>b.offsetWidth&&!b.disabled);
+      const at=btn.indexOf(root.activeElement);
+      btn[(at+(e.key==='ArrowLeft'?-1:1)+btn.length)%btn.length]?.focus();
+    }else return;
+    e.preventDefault();e.stopPropagation();
+  });
+  dialog.addEventListener('close',()=>{if(inCinema())cinema(false)});
+  window.mfExitCinema=()=>cinema(false);
+
   expand.onclick=()=>{
     const on=!dialog.classList.contains('lyric-focus');
     focusLyrics(on);
@@ -3427,7 +3562,7 @@ async function lookupAlternateLyrics(song, duration, signal, publicContact = '')
   window.addEventListener('mf:seasonalchange',snowLayer);
   function minimize(){
     if(!dialog.open)return;
-    closeQueue();if(!current){closeSong();return}
+    cinema(false);closeQueue();if(!current){closeSong();return}
     hideMenu();hideSources();focusLyrics(false);stopScroll();
     if(mode==='mv')resolveMode('song');
     dialog.close();musicAddress();snowLayer();
@@ -3539,15 +3674,15 @@ function analyseTrack(pcm,rate){
     }else peaks.push(point);
   }
   // Estimate tempo and bar phase locally so a tempo change does not shift the whole grid.
-  function pulse(start,end){
+  function pulse(start,end,kickWeight=0){
     const hits=peaks.filter(x=>x.time>=start&&x.time<end);
     if(hits.length<8)return null;
-    const mass=hits.reduce((s,x)=>s+x.weight,0);
+    const mass=hits.reduce((s,x)=>s+x.weight+kickWeight*x.kick,0);
     let best=null;
     for(let bpm=68;bpm<=178;bpm+=.5){
       const beat=60/bpm,k=2*Math.PI/beat;
       let x=0,y=0;
-      for(const h of hits){x+=h.weight*Math.cos(k*h.time);y+=h.weight*Math.sin(k*h.time)}
+      for(const h of hits){const w=h.weight+kickWeight*h.kick;x+=w*Math.cos(k*h.time);y+=w*Math.sin(k*h.time)}
       const phase=Math.atan2(y,x)/k;
       const confidence=Math.hypot(x,y)/mass;
       if(confidence<.16)continue;
@@ -3577,7 +3712,8 @@ function analyseTrack(pcm,rate){
   const allKey=key(mean(sections,'notes')),downbeats=[],windows=[];
   for(let start=0;start<duration-2;start+=8){
     const center=start+4,lo=Math.max(0,center-8),hi=Math.min(duration,center+8);
-    const grid=pulse(lo,hi);
+    // Subdivisions can cancel the fundamental pulse. Retry with bass attacks.
+    const grid=pulse(lo,hi)||pulse(lo,hi,4);
     if(!grid)continue;
     const bar=grid.beat*4;
     for(let t=grid.offset+Math.ceil((start-grid.offset-.04)/bar)*bar;t<start+8-.04;t+=bar){
@@ -3617,22 +3753,25 @@ function chooseTransition(a,b,earliest=0){
   let best=null;
   for(const x of a.windows){
     const tail=Math.max(0,a.trimEnd-x.end);
-    if(x.at<earliest||tail>Math.min(36,a.duration*.22)||x.at<a.duration*.52)continue;
+    if(x.at<earliest||tail>Math.min(11,a.duration*.10)||x.at<a.duration*.70)continue;
     for(const y of b.windows){
       const intro=Math.max(0,y.at-b.trimStart);
-      if(intro>Math.min(28,b.duration*.2)||x.beats!==y.beats)continue;
-      const rate=x.bpm/y.bpm;
+      if(intro>Math.min(12,b.duration*.12))continue;
+      // Half and double time can share a pulse. Match phrase lengths, not raw BPM.
+      const ratio=y.beats/x.beats;
+      if(![.5,1,2].includes(ratio))continue;
+      const rate=ratio*x.bpm/y.bpm;
       if(Math.abs(rate-1)>.075)continue;
       const delta=Math.abs(x.key.ring-y.key.ring);
       if(delta!==0&&(x.key.mode!==y.key.mode||Math.min(delta,12-delta)>1))continue;
       const chord=cosine(x.notes,y.notes),tone=cosine(x.bands,y.bands);
       if(chord<.33||tone<.68||x.key.score<.075||y.key.score<.075)continue;
       const length=x.end-x.at;
-      const score=chord+tone+.45*(x.score+y.score)+.23*(x.exit+y.entry)
+      const score=chord+tone-(ratio===1?0:.16)+.45*(x.score+y.score)+.23*(x.exit+y.entry)
         -Math.abs(1-rate)*4-Math.abs(Math.log(x.energy/y.energy))*.19
-        -.36*x.mids*y.mids-.04*(tail+intro)+(x.beats===8?.26:x.beats===16?.12:0);
+        -.54*x.mids*y.mids-.08*(tail+intro)+(x.beats===8?.26:x.beats===16?.12:0);
       if(score>1.18&&(!best||score>best.score))
-        best={score,start:x.at,end:x.end,cue:y.at,length,rate,outBpm:x.bpm,inBpm:y.bpm,beats:x.beats};
+        best={score,start:x.at,end:x.end,cue:y.at,length,rate,outBpm:x.bpm,inBpm:y.bpm,beats:x.beats,depth:Math.min(22,13+9*Math.max(x.bands[0],y.bands[0]))};
     }
   }
   return best;
@@ -3650,6 +3789,7 @@ function tailTransition(a,b,earliest){
   function profile(track,start,length){
     const end=start+Math.min(length,2.5);
     const rows=track.edges.filter(s=>s.at<end&&s.at+1>start);
+    if(!rows.length)return null;
     function sum(field){
       const vector=Array(rows[0][field].length).fill(0);
       for(const s of rows){
@@ -3669,6 +3809,7 @@ function tailTransition(a,b,earliest){
     if(length<2||x.level>.36||x.energy<.01||last.at(-1).energy>x.energy*.46)continue;
     if(last.some(s=>s.at>x.at&&s.energy>x.energy*1.35))continue;
     const out=profile(a,x.at,length),incoming=profile(b,b.trimStart,length);
+    if(!out||!incoming)continue;
     const common=dot(out.notes,incoming.notes),tone=dot(out.bands,incoming.bands);
     // In the same register, transfer a shared, prominent pitch through a bell EQ.
     // Both sections must be soft, with a decaying tail and closely matched timbre.
@@ -3762,7 +3903,7 @@ function tailTransition(a,b,earliest){
     if(a._mixURL){URL.revokeObjectURL(a._mixURL);delete a._mixURL}
   }
   async function analyseMedia(t,url,deck,signal){
-    const key='3:'+t.id+':'+Math.round(t.duration||0);
+    const key='4:'+t.id+':'+Math.round(t.duration||0);
     const saved=await savedAnalysis(key);
     signal.throwIfAborted();
     if(saved){if(deck&&!deck.audio.hasAttribute('src'))deck.audio.src=url;return saved}
@@ -3856,6 +3997,8 @@ function tailTransition(a,b,earliest){
       label.textContent=tr('Hòa âm','Mixing')+(label===miniLabel?' · '+t.title:'');
       label.title=t.title+' — '+t.artist;
     }
+    const nextArt=scene.cloneNode();
+    nextArt.className='cinema-next';cinemaStage.append(nextArt);deck.nextArt=nextArt;
     dialog.classList.add('mixing');mini.classList.add('mixing');
   }
   function hideMix(complete=false){
@@ -3867,6 +4010,7 @@ function tailTransition(a,b,earliest){
       fade.onfinish=()=>el.remove();
     };
     release(dialog.querySelector('.incoming-scene:not(.releasing)'));
+    release(cinemaStage.querySelector('.cinema-next:not(.releasing)'));
     cancelAnimationFrame(mixFrame);mixFrame=0;
     for(const c of [artwork,$('.mini-art')]){
       release(c.querySelector('.mix-cover:not(.releasing)'));c.style.removeProperty('--mix');
@@ -3935,13 +4079,19 @@ function tailTransition(a,b,earliest){
       if(!audio.hasAttribute('src'))audio.src=url;
       updateMixInfo();return;
     }
+    await scanDeck(deck,from,url);
+  }
+  async function scanDeck(deck,from,url){
+    const {job,t,audio}=deck;
+    if(job.signal.aborted||standby!==deck)return;
+    deck.scanning=true;
     const signal=AbortSignal.any([job.signal,AbortSignal.timeout(45000)]);
     try{
       const [b,a]=await Promise.all([analyseMedia(t,url,deck,signal),
         analyseMedia(from,'/api/music/audio?id='+encodeURIComponent(from.id),null,signal)]);
       if(standby!==deck||current!==from)return;
       if(Math.abs(a.duration-mediaLength(clock,a.duration))>.45){deck.reason=tr('Bản thu khác thời lượng','Recording duration mismatch');return}
-      deck.analysis=[a,b];clock._levels=a.envelope;audio._levels=b.envelope;
+      deck.reason=null;deck.analysis=[a,b];clock._levels=a.envelope;audio._levels=b.envelope;
       const plan=planFrom(deck);
       deck.duration=b.duration;
       deck.plan=deck.originalPlan=plan;
@@ -3950,7 +4100,15 @@ function tailTransition(a,b,earliest){
         art(cover,t);cover.decode?.().catch(()=>{});
       }
     }catch{
+      if(standby!==deck||job.signal.aborted)return;
       deck.reason=tr('Chưa tải đủ âm thanh để phân tích','Incomplete audio for analysis');
+      if(!deck.retried){
+        deck.retried=true;
+        const retry=setTimeout(()=>{
+          if(standby===deck&&current===from&&mixOn&&from.duration-clock.currentTime>3)scanDeck(deck,from,url);
+        },2300);
+        job.signal.addEventListener('abort',()=>clearTimeout(retry),{once:true});
+      }
       if(standby===deck&&!audio.hasAttribute('src'))audio.src=url;
     }finally{deck.scanning=false;updateMixInfo()}
   }
@@ -3972,11 +4130,11 @@ function tailTransition(a,b,earliest){
     mixInfo.hidden=!status;
   }
   function planFrom(deck){
-    const [a,b]=deck.analysis,earliest=clock.currentTime+.6;
+    const [a,b]=deck.analysis,earliest=clock.currentTime+.42;
     return chooseTransition(a,b,earliest)||tailTransition(a,b,earliest);
   }
   function abandonMix(deck){
-    deck.active=false;deck.plan=null;deck.cued=false;hideMix();
+    deck.active=false;deck.plan=null;deck.cued=false;deck.aligned=false;hideMix();
     deck.audio.pause();deck.audio.playbackRate=1;
     if(deck.audio.readyState)deck.audio.currentTime=0;
     resetGraph(deck.audio);resetGraph(clock);updateMixInfo();
@@ -4003,7 +4161,9 @@ function tailTransition(a,b,earliest){
       const when=Math.max(now,start+x*p.length);
       const bass=p.split||p.pivot?x*x*(3-2*x):Math.max(0,Math.min(1,(x-.5)*p.beats/2+.5));
       const depth=p.pivot?8:p.depth||19;
-      const values=[-depth*bass,-depth*(1-bass),Math.cos(x*Math.PI/2),Math.sin(x*Math.PI/2)];
+      // Leave headroom at the midpoint, especially for a common bass note.
+      const headroom=1-(p.pivot ? .18 : .095)*Math.sin(Math.PI*x)**2;
+      const values=[-depth*bass,-depth*(1-bass),headroom*Math.cos(x*Math.PI/2),headroom*Math.sin(x*Math.PI/2)];
       for(let n=0;n<params.length;n++){
         if(!i)params[n].setValueAtTime(values[n],when);
         else params[n].linearRampToValueAtTime(values[n],when);
@@ -4024,7 +4184,8 @@ function tailTransition(a,b,earliest){
       deck.active=true;
       a.play().then(()=>{
         if(standby!==deck||!deck.active)return;
-        if(clock.paused||clock.currentTime-p.start>.32){abandonMix(deck);return}
+        if(deck.plan!==p)return;
+        if(clock.paused||clock.currentTime-p.start>.32){abandonMix(deck);deck.plan=planFrom(deck);return}
         scheduleBlend(outgoing,incoming,p);
         let lastCorrection=-1,visible=false;
         function step(){
@@ -4045,6 +4206,7 @@ function tailTransition(a,b,earliest){
           }
           const blend=motion.matches?Number(progress>=.5):progress*progress*(3-2*progress);
           if(deck.scene)deck.scene.style.opacity=blend.toFixed(4);
+          if(deck.nextArt)deck.nextArt.style.opacity=blend.toFixed(4);
           for(const cover of [artwork,$('.mini-art')])cover.style.setProperty('--mix',blend.toFixed(4));
           mixFrame=requestAnimationFrame(step);
         }
@@ -4058,6 +4220,7 @@ function tailTransition(a,b,earliest){
     if(!standby||clock.seeking||clock.paused||!canHear()||!Number.isFinite(clock.duration)||mode!=='song')return;
     const deck=standby,a=deck.audio;
     if(deck.active&&clock.currentTime>=deck.plan.end&&!a.paused){advance();return}
+    if(deck.active&&document.hidden&&a.readyState<2&&clock.currentTime>deck.plan.start+.4){abandonMix(deck);return}
     if(!deck.plan&&deck.originalPlan&&clock.currentTime<deck.originalPlan.start-.6&&!deck.failed)deck.plan=deck.originalPlan;
     const p=deck.plan;
     if(!mixOn||a.error||!a.readyState||deck.active||Math.abs(deck.duration-mediaLength(a,deck.duration))>.45||
@@ -4065,14 +4228,22 @@ function tailTransition(a,b,earliest){
     // A quiet tail is not silence. Without a viable join, wait for native ended.
     if(!p)return;
     const until=p.start-clock.currentTime;
-    if(until<-.25){abandonMix(deck);return}
+    if(until<-.25){
+      abandonMix(deck);
+      deck.plan=planFrom(deck);updateMixInfo();return;
+    }
     if(until<4&&!deck.cued){
       deck.cued=true;a.preload='auto';
       deck.lead=Math.min(.32,p.cue/p.rate);
       a.currentTime=Math.max(0,p.cue-deck.lead*p.rate);
       return;
     }
-    if(until<=(deck.lead||0)+.008&&!a.seeking&&a.readyState>=3)startMix(deck);
+    if(until<=(deck.lead||0)+.008&&!a.seeking&&a.readyState>=3){
+      // A background tab may miss the preroll tick. Seek the muted deck to the actual beat.
+      const target=Math.max(0,p.cue-until*p.rate);
+      if(Math.abs(a.currentTime-target)>.075&&!deck.aligned){deck.aligned=true;a.currentTime=target;return}
+      startMix(deck);
+    }
   }
   function settleRate(a){
     if(a.playbackRate===1)return;
@@ -4132,7 +4303,12 @@ function tailTransition(a,b,earliest){
       deck.plan=deck.originalPlan=planFrom(deck);
       updateMixInfo();
     };
-    a.onpause=()=>{if(a===clock&&!a.ended&&standby?.active)abandonMix(standby)};
+    a.onpause=()=>{
+      if(a!==clock||a.ended||!standby?.active)return;
+      const deck=standby;
+      abandonMix(deck);
+      deck.plan=planFrom(deck);updateMixInfo();
+    };
   }
   document.addEventListener('visibilitychange',()=>{
     if(!document.hidden)mixTick();
@@ -4352,6 +4528,7 @@ function tailTransition(a,b,earliest){
   }
 
   function closeSong(){
+    cinema(false);
     closeQueue();hideMenu();stopScroll();miniMode(false);clearTimeout(sleepTimer);sleepTimer=null;
     stopPlayer();lyricJob?.abort();clearTimeout(scrollTimer);
     if(dialog.open)dialog.close();
@@ -4485,7 +4662,7 @@ function tailTransition(a,b,earliest){
       notice(tr('Đã giảm đề xuất · ','Reduced · ')+t.genre);
     });
   }
-  $('#fullMic').onclick=()=>{focusLyrics(false);dialog.classList.toggle('cover-only');requestAnimationFrame(()=>{syncLine();centerLine()})};
+  $('#fullMic').onclick=()=>{cinema(false);focusLyrics(false);dialog.classList.toggle('cover-only');requestAnimationFrame(()=>{syncLine();centerLine()})};
 
 // Persist a bounded snapshot, never media bytes, tokens or signed URLs.
   const stateKey='mf.app.music.1';

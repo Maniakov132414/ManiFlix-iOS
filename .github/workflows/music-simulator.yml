@@ -1,7 +1,7 @@
 name: Music on iPhone and iPad
 on:
   push:
-    branches: [preview/shared-music]
+    branches: [preview/shared-music, preview/track-visual]
     paths: ['.github/scripts/music-smoke.sh', '.github/workflows/music-simulator.yml', 'ManiFlix/Music/Music.html', 'ManiFlix/Music/ManiFlixMusicView.swift']
 permissions:
   contents: read

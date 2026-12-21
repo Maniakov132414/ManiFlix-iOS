@@ -30,6 +30,7 @@ final class MusicNavigation: NSObject, WKNavigationDelegate, WKScriptMessageHand
         let config = WKWebViewConfiguration()
         #if os(iOS)
         config.allowsInlineMediaPlayback = true
+        if #available(iOS 15.4, *) { config.preferences.isElementFullscreenEnabled = true }
         #endif
         config.mediaTypesRequiringUserActionForPlayback = []
         let scripts = config.userContentController
