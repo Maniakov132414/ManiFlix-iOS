@@ -29,6 +29,11 @@ jobs:
           swift Brand.swift
           xcodegen generate
           cp "Brand.xcassets/App Icon & Top Shelf Image.brandassets/1920.imageset/mark-1.png" Shelf.png
+      - name: Check AAC analysis and measure EQ on both decks
+        run: |
+          xcrun clang -fobjc-arc -O2 -c TransitionEQ.m -o TransitionEQ.o
+          xcrun swiftc -parse-as-library -O -import-objc-header TransitionEQ.h TrackAnalysis.swift AudioCheck.swift TransitionEQ.o -framework AVFoundation -framework MediaToolbox -framework CoreMedia -o AudioCheck
+          ./AudioCheck
       - name: Compile tvOS and validate package
         run: |
           xcodebuild -quiet -scheme ManiFlixTV -configuration Release -destination 'generic/platform=tvOS' -derivedDataPath Build CODE_SIGNING_ALLOWED=NO build

@@ -61,6 +61,7 @@ private final class Deck: ObservableObject {
         preparation?.cancel()
         preparation = nil
         missedCue = false
+        if join != nil { player.currentItem?.audioMix = nil }
         join = nil
         overlap = 0
         armed = false
@@ -90,6 +91,14 @@ private final class Deck: ObservableObject {
                       !Task.isCancelled, self.player.currentItem === original else { return }
                 let item = AVPlayerItem(url:b)
                 item.audioTimePitchAlgorithm = .spectral
+                // AVAudioMix uses each asset's own track ID and local sample clock.
+                async let oldTracks = original.asset.loadTracks(withMediaType:.audio)
+                async let newTracks = item.asset.loadTracks(withMediaType:.audio)
+                guard let from = try await oldTracks.first, let to = try await newTracks.first,
+                      !Task.isCancelled, self.player.currentItem === original,
+                      let outMix = plan.filter(from, incoming:false),
+                      let inMix = plan.filter(to, incoming:true) else { return }
+                item.audioMix = inMix
                 let ready = AVPlayer(playerItem:item)
                 ready.automaticallyWaitsToMinimizeStalling = false
                 ready.volume = 0
@@ -98,6 +107,12 @@ private final class Deck: ObservableObject {
                 self.pendingDeck = ready
                 let cued = await ready.seek(to:CMTime(seconds:plan.cue,preferredTimescale:44100),toleranceBefore:.zero,toleranceAfter:.zero)
                 guard cued, !Task.isCancelled, ready === self.pendingDeck else { return }
+                guard self.state.seconds < plan.start, plan.end <= self.duration + 0.3 else {
+                    self.cancelJoin()
+                    self.missedCue = true
+                    return
+                }
+                original.audioMix = outMix
                 self.join = plan
                 let lines = await lyrics
                 if !Task.isCancelled && ready === self.pendingDeck { self.prefetchedLyrics = lines }
@@ -112,10 +127,22 @@ private final class Deck: ObservableObject {
             if t >= 1 { restoreTempo = nil }
         }
         if preparation == nil { prepareJoin() }
-        guard let ready = pendingDeck, let p = join, ready.status == .readyToPlay else { return }
+        guard let ready = pendingDeck, let p = join else { return }
+        guard ready.status == .readyToPlay else {
+            if now >= p.start - 0.1 || ready.status == .failed {
+                cancelJoin()
+                missedCue = true
+            }
+            return
+        }
         let elapsed = now-p.start
         if !armed {
-            guard elapsed >= -0.45, elapsed < 0.12, p.end <= duration + 0.3, p.start >= duration*0.7 else { return }
+            guard elapsed >= -0.45 else { return }
+            guard elapsed < 0.12, p.end <= duration + 0.3, p.start >= duration*0.7 else {
+                cancelJoin()
+                missedCue = true
+                return
+            }
             let host = CMClockGetTime(CMClockGetHostTimeClock())
             ready.setRate(Float(p.rate), time:CMTime(seconds:p.cue+max(0,elapsed)*p.rate,preferredTimescale:44100),
                           atHostTime:CMTimeAdd(host,CMTime(seconds:max(0,-elapsed),preferredTimescale:44100)))
@@ -130,7 +157,7 @@ private final class Deck: ObservableObject {
         }
         let t = min(1,elapsed/(p.end-p.start))
         overlap = t*t*(3-2*t)
-        let gain = Float(1 - 0.10 * pow(sin(.pi*t),2))
+        let gain = Float(1 - (p.pivot == true ? 0.18 : 0.095) * pow(sin(.pi*t),2))
         player.volume = gain*Float(cos(.pi*t/2))
         ready.volume = gain*Float(sin(.pi*t/2))
         if t >= 1 { promote() }
@@ -152,6 +179,8 @@ private final class Deck: ObservableObject {
         if let temporary { try? FileManager.default.removeItem(at:temporary) }
         temporary = nextFile
         nextFile = nil
+        // The incoming filter now bypasses all samples. Leave the decoder running.
+        join = nil
         player = ready
         cancelJoin()
         state.index += 1

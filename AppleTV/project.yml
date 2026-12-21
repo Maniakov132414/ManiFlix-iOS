@@ -12,6 +12,9 @@ targets:
       - ManiFlixTV.swift
       - TVMusic.swift
       - TVPlayback.swift
+      - TrackAnalysis.swift
+      - TransitionEQ.m
+      - TransitionEQ.h
       - path: MixAnalysis.txt
         buildPhase: resources
       - ../ManiFlix/Music/AppleCatalog.swift
@@ -24,7 +27,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: bond.maniakov.maniflix.tv
         PRODUCT_NAME: ManiFlixTV
         MARKETING_VERSION: 3.5.0
-        CURRENT_PROJECT_VERSION: 361
+        CURRENT_PROJECT_VERSION: 362
+        SWIFT_OBJC_BRIDGING_HEADER: TransitionEQ.h
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: ManiFlix
