@@ -4122,7 +4122,7 @@ function tailTransition(a,b,earliest){
     return chooseTransition(a,b,earliest)||tailTransition(a,b,earliest);
   }
   function abandonMix(deck){
-    deck.active=false;deck.plan=null;deck.cued=false;deck.aligned=false;hideMix();
+    deck.priming=null;deck.active=false;deck.plan=null;deck.cued=false;deck.aligned=false;hideMix();
     deck.audio.pause();deck.audio.playbackRate=1;
     if(deck.audio.readyState&&deck.audio.currentTime>0)deck.audio.currentTime=0;
     resetGraph(deck.audio);resetGraph(clock);updateMixInfo();
@@ -4158,6 +4158,28 @@ function tailTransition(a,b,earliest){
       }
     }
   }
+  // A standby HTMLMediaElement on iOS can stay at HAVE_METADATA until play().
+  // Warm its decoder behind a closed gain, then park at the actual cue.
+  function primeMix(deck,plan){
+    const audio=deck.audio;
+    if(audioContext?.state!=='running'||audio.readyState>=3||deck.primed===plan)return;
+    deck.primed=plan;
+    const token=deck.priming={};
+    function park(){
+      if(standby!==deck||deck.priming!==token||deck.active)return;
+      deck.priming=null;
+      audio.pause();
+      resetGraph(audio);
+      audio.muted=clock.muted;
+      if(audio.readyState&&audio.currentTime>.005)audio.currentTime=0;
+    }
+    try{
+      mixGraph(clock);
+      mixGraph(audio).gain.gain.value=0;
+      audio.muted=true;
+      audio.play().then(park,park);
+    }catch{park()}
+  }
   function startMix(deck){
     const a=deck.audio,p=deck.plan;
     if(audioContext?.state!=='running'||clock.playbackRate!==1||
@@ -4183,9 +4205,9 @@ function tailTransition(a,b,earliest){
           if(!visible&&elapsed>=0){showMix(deck);visible=true}
           const progress=Math.min(1,Math.max(0,elapsed/p.length));
           const error=p.cue+elapsed*p.rate-a.currentTime;
-          if(Math.abs(error)>.38||clock.readyState<3&&progress<.97){abandonMix(deck);return}
+          if(Math.abs(error)>(p.beats ? .38:.72)||clock.readyState<3&&progress<.97){abandonMix(deck);return}
           if(progress>=1){advance();return}
-          if(elapsed-lastCorrection>.12&&('preservesPitch' in a||'webkitPreservesPitch' in a)){
+          if(p.beats&&elapsed-lastCorrection>.12&&('preservesPitch' in a||'webkitPreservesPitch' in a)){
             lastCorrection=elapsed;
             // Gentle drift compensation, with no pitch wobble from clock jitter.
             const target=p.rate+Math.max(-.018,Math.min(.018,error*.55));
@@ -4220,6 +4242,11 @@ function tailTransition(a,b,earliest){
       abandonMix(deck);
       deck.plan=planFrom(deck);updateMixInfo();return;
     }
+    if(until<=15&&until>4.5&&!deck.cued)primeMix(deck,p);
+    if(deck.priming){
+      if(until>1.25)return;
+      deck.priming=null;a.pause();a.muted=clock.muted;resetGraph(a);
+    }
     if(until<4&&!deck.cued){
       deck.cued=true;a.preload='auto';
       deck.lead=Math.min(.32,p.cue/p.rate);
@@ -4232,7 +4259,7 @@ function tailTransition(a,b,earliest){
     if(until<=(deck.lead||0)+.008){
       // A background tab may miss the preroll tick. Seek the muted deck to the actual beat.
       const target=Math.max(0,p.cue-until*p.rate);
-      if(Math.abs(a.currentTime-target)>.075&&!deck.aligned){deck.aligned=true;a.currentTime=target}
+      if(Math.abs(a.currentTime-target)>.075&&!deck.aligned&&(p.beats||p.cue>.15||until<-.2)){deck.aligned=true;a.currentTime=target}
       startMix(deck);
     }
   }
@@ -4254,7 +4281,8 @@ function tailTransition(a,b,earliest){
     const old=clock,ready=deck.audio;
     standby=null;
     if(!deck.active&&deck.plan&&deck.cued)ready.currentTime=0;
-    if(deck.active){resetGraph(ready);hideMix(true)}
+    if(deck.active||deck.priming)resetGraph(ready);
+    if(deck.active)hideMix(true);
     ready.volume=old.volume;ready.muted=old.muted;
     cancelAnimationFrame(spectrumFrame);spectrumFrame=0;
     old.pause();old.id='';ready.id='songAudio';ready.hidden=true;old.replaceWith(ready);
@@ -4300,7 +4328,7 @@ function tailTransition(a,b,earliest){
     a.onseeking=()=>{
       if(a!==clock||!standby?.analysis||standby.failed)return;
       const deck=standby;
-      if(deck.active||deck.cued)abandonMix(deck);
+      if(deck.active||deck.cued||deck.priming)abandonMix(deck);
       deck.plan=deck.originalPlan=planFrom(deck);
       updateMixInfo();
     };
