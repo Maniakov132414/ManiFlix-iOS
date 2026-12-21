@@ -46,7 +46,7 @@ jobs:
           YAML
           xcodegen generate
           phone=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for k,ds in reversed(list(json.load(sys.stdin)["devices"].items())) if "iOS" in k for d in ds if d["name"].startswith("iPhone")))')
-          xcodebuild -quiet test -scheme Search -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -resultBundlePath Search.xcresult
+          xcodebuild -quiet test -scheme Search -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -resultBundlePath Search.xcresult IPHONEOS_DEPLOYMENT_TARGET=17.0
       - if: always()
         run: |
           if [ -d Search.xcresult ]; then
