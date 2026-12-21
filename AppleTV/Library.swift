@@ -51,6 +51,9 @@ enum Library {
             result.fragment = nil
             items = (parts.queryItems ?? []).filter { $0.name != "sub" }
         }
+        if !items.contains(where: { $0.name == "ap" }) {
+            items.append(URLQueryItem(name: "ap", value: "1"))
+        }
         result.queryItems = items + [URLQueryItem(name: "sub", value: "vi")]
         return result.url
     }

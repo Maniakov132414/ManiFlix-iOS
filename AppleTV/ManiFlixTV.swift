@@ -393,7 +393,11 @@ private struct TVPlayer: UIViewControllerRepresentable {
         private func advance(_ player: AVPlayer) {
             observation = nil
             guard let url = pending.popFirst() else { exhausted = true; return }
-            let item = AVPlayerItem(url: url)
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3"
+            let asset = AVURLAsset(url: url, options: [
+                AVURLAssetHTTPUserAgentKey: "ManiFlix/\(version) (Apple TV; tvOS)"
+            ])
+            let item = AVPlayerItem(asset: asset)
             observation = item.observe(\.status, options: [.new]) { [weak self, weak player] item, _ in
                 Task { @MainActor in
                     guard let self, let player, player.currentItem === item else { return }
