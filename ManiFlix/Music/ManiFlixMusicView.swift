@@ -4,15 +4,29 @@ import WebKit
 #if os(iOS)
 struct ManiFlixMusicView: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var expanded = false
     @State private var waiting = AppState.shared.activeEngine != nil
     @ObservedObject private var prefs = AppPreferences.shared
 
+    private var fullPlayer: Bool { expanded && UIDevice.current.userInterfaceIdiom == .phone }
+
+    @ViewBuilder private var player: some View {
+        let surface = MusicSurface(onExpansion: { expanded = $0 })
+            .ignoresSafeArea(.container, edges: fullPlayer ? .vertical : [])
+        if #available(iOS 16.0, *) {
+            surface.toolbar(fullPlayer ? .hidden : .automatic, for: .tabBar)
+        } else {
+            surface
+        }
+    }
+
     var body: some View {
         Group {
-            if waiting { Color.clear } else { MusicSurface() }
+            if waiting { Color.clear } else { player }
         }
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle("")
+        .navigationBarHidden(fullPlayer)
         .alert(prefs.tr("Dừng phim để nghe nhạc?", "Stop the movie to play music?"),
                isPresented: $waiting) {
             Button(prefs.tr("Nghe nhạc", "Play music")) { AppState.shared.stopPlaybackCompletely() }
@@ -24,6 +38,7 @@ struct ManiFlixMusicView: View {
 
 @MainActor
 final class MusicNavigation: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    var onExpansion: ((Bool) -> Void)?
     private let stateKey = "mf.music.snapshot.v1"
 
     func makePlayer() -> WKWebView {
@@ -40,6 +55,7 @@ final class MusicNavigation: NSObject, WKNavigationDelegate, WKScriptMessageHand
             scripts.addUserScript(WKUserScript(source: restore, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         #if os(iOS)
+        scripts.add(self, name: "musicExpansion")
         let english = AppPreferences.shared.tr("vi", "en") == "en"
         scripts.addUserScript(WKUserScript(source: "window.mfEnglish=\(english)", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         #endif
@@ -58,6 +74,10 @@ final class MusicNavigation: NSObject, WKNavigationDelegate, WKScriptMessageHand
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.frameInfo.isMainFrame, message.name == "musicExpansion" {
+            if let value = message.body as? Bool { onExpansion?(value) }
+            return
+        }
         guard message.frameInfo.isMainFrame, message.name == "musicSnapshot",
               let raw = message.body as? String, raw.utf8.count < 2_000_000,
               let data = raw.data(using: .utf8),
@@ -89,7 +109,12 @@ final class MusicNavigation: NSObject, WKNavigationDelegate, WKScriptMessageHand
 #if os(iOS)
 struct MusicSurface: UIViewRepresentable {
     @Environment(\.scenePhase) private var phase
-    func makeCoordinator() -> MusicNavigation { MusicNavigation() }
+    var onExpansion: ((Bool) -> Void)? = nil
+    func makeCoordinator() -> MusicNavigation {
+        let coordinator = MusicNavigation()
+        coordinator.onExpansion = onExpansion
+        return coordinator
+    }
     func makeUIView(context: Context) -> WKWebView { context.coordinator.makePlayer() }
     func updateUIView(_ view: WKWebView, context: Context) {
         if phase != .active { view.evaluateJavaScript("window.mfCheckpoint?.()") }
