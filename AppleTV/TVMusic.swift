@@ -34,6 +34,8 @@ private final class Deck: ObservableObject {
     @Published var lyrics = [LRCLine]()
     @Published var expanded = false
     private var player = AVPlayer()
+    var hasItem: Bool { player.currentItem != nil }
+    private var missedCue = false
     @Published var overlap = 0.0
     @Published var autoMix = UserDefaults.standard.object(forKey: "music.autoMix") as? Bool ?? true
     var incoming: Song? { state.queue.indices.contains(state.index+1) ? state.queue[state.index+1] : nil }
@@ -53,6 +55,7 @@ private final class Deck: ObservableObject {
     private func cancelJoin() {
         preparation?.cancel()
         preparation = nil
+        missedCue = false
         join = nil
         overlap = 0
         armed = false
@@ -64,7 +67,7 @@ private final class Deck: ObservableObject {
         if let nextFile { try? FileManager.default.removeItem(at:nextFile); self.nextFile = nil }
     }
     private func prepareJoin() {
-        guard autoMix, preparation == nil, let current = state.current, let next = incoming,
+        guard autoMix, !missedCue, preparation == nil, let current = state.current, let next = incoming,
               current.id != next.id, let original = player.currentItem else { return }
         preparation = Task { [weak self] in
             var first: URL?, second: URL?
@@ -117,7 +120,7 @@ private final class Deck: ObservableObject {
         let incomingTime = ready.currentTime().seconds
         if elapsed > 0.32 && (!incomingTime.isFinite || abs(incomingTime-p.cue-elapsed*p.rate) > 0.32) {
             cancelJoin()
-            preparation = Task {}
+            missedCue = true
             return
         }
         let t = min(1,elapsed/(p.end-p.start))
@@ -416,7 +419,7 @@ struct TVMusic: View {
             if !Task.isCancelled { loading = false }
         }
         .onAppear {
-            if deck.state.current != nil && deck.player.currentItem == nil {
+            if deck.state.current != nil && !deck.hasItem {
                 deck.load(deck.state.queue, deck.state.index, at: deck.state.seconds, play: false)
             }
         }
