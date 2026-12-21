@@ -8,6 +8,11 @@ private struct Song: Identifiable, Codable {
     let artist: String
     let cover: URL?
     let duration: Double?
+    var backdrop: URL? {
+        guard let cover else { return nil }
+        let src = cover.absoluteString.replacingOccurrences(of: #"/[0-9]+x[0-9]+bb\."#, with: "/1600x1600bb.", options: .regularExpression)
+        return URL(string: src) ?? cover
+    }
     init(_ track: AppleTrack) {
         id = track.id
         title = track.title
@@ -505,14 +510,14 @@ struct TVMusic: View {
         GeometryReader { g in
             ZStack(alignment:.bottomLeading) {
                 Color.black
-                AsyncImage(url:song.cover) { image in image.resizable().scaledToFill() }
+                AsyncImage(url:song.backdrop) { image in image.resizable().scaledToFill() }
                     placeholder:{ Color(white:0.09) }
                     .frame(width:g.size.width,height:g.size.height).clipped().id(song.id)
                 if !reduceMotion {
                     TVLoop(id:song.id,wide:true).frame(width:g.size.width,height:g.size.height)
                 }
                 if let next = deck.incoming, deck.overlap > 0 {
-                    AsyncImage(url:next.cover) { image in image.resizable().scaledToFill() }
+                    AsyncImage(url:next.backdrop) { image in image.resizable().scaledToFill() }
                         placeholder:{ Color.clear }
                         .frame(width:g.size.width,height:g.size.height).clipped().opacity(deck.overlap)
                 }
@@ -537,8 +542,10 @@ struct TVMusic: View {
                     }
                 }.padding(.horizontal,104).padding(.bottom,84)
             }.frame(width:g.size.width,height:g.size.height).clipped()
-        }.ignoresSafeArea()
+        }.ignoresSafeArea().toolbar(.hidden, for: .tabBar)
         .accessibilityElement(children:.contain).accessibilityIdentifier("cinema-screen")
+        // A focus target must survive auto-hide or Menu escapes to the tab bar.
+        .focusable(!hud)
         .onMoveCommand { _ in wake() }
         .onTapGesture { wake() }
         .onChange(of:deck.playing) { _,_ in wake() }

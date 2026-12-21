@@ -64,15 +64,15 @@ function analyseTrack(pcm,rate){
     }else peaks.push(point);
   }
   // Estimate tempo and bar phase locally so a tempo change does not shift the whole grid.
-  function pulse(start,end){
+  function pulse(start,end,kickWeight=0){
     const hits=peaks.filter(x=>x.time>=start&&x.time<end);
     if(hits.length<8)return null;
-    const mass=hits.reduce((s,x)=>s+x.weight,0);
+    const mass=hits.reduce((s,x)=>s+x.weight+kickWeight*x.kick,0);
     let best=null;
     for(let bpm=68;bpm<=178;bpm+=.5){
       const beat=60/bpm,k=2*Math.PI/beat;
       let x=0,y=0;
-      for(const h of hits){x+=h.weight*Math.cos(k*h.time);y+=h.weight*Math.sin(k*h.time)}
+      for(const h of hits){const w=h.weight+kickWeight*h.kick;x+=w*Math.cos(k*h.time);y+=w*Math.sin(k*h.time)}
       const phase=Math.atan2(y,x)/k;
       const confidence=Math.hypot(x,y)/mass;
       if(confidence<.16)continue;
@@ -102,7 +102,8 @@ function analyseTrack(pcm,rate){
   const allKey=key(mean(sections,'notes')),downbeats=[],windows=[];
   for(let start=0;start<duration-2;start+=8){
     const center=start+4,lo=Math.max(0,center-8),hi=Math.min(duration,center+8);
-    const grid=pulse(lo,hi);
+    // Subdivisions can cancel the fundamental pulse. Retry with bass attacks.
+    const grid=pulse(lo,hi)||pulse(lo,hi,4);
     if(!grid)continue;
     const bar=grid.beat*4;
     for(let t=grid.offset+Math.ceil((start-grid.offset-.04)/bar)*bar;t<start+8-.04;t+=bar){

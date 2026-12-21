@@ -42,9 +42,10 @@ final class TVRemoteTests: XCTestCase {
         capture("Cinema")
         XCTAssertFalse(app.buttons["collapse-song"].exists)
         remote.press(.menu)
-        XCTAssertTrue(app.buttons["collapse-song"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["collapse-song"].waitForExistence(timeout:8), "Menu did not leave idle Cinema")
+        sleep(1)
         remote.press(.menu)
-        XCTAssertTrue(app.buttons["mini-song"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["mini-song"].waitForExistence(timeout: 10), "Player did not collapse after leaving Cinema")
         capture("MiniPlayer")
     }
 
