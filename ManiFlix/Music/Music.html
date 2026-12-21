@@ -1,5 +1,5 @@
 <!doctype html><html lang="vi"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preconnect" href="https://itunes.apple.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <style>body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;max-width:1280px;padding:20px 16px!important;margin:0 auto!important;box-sizing:border-box}
@@ -4791,4 +4791,11 @@ function openMusic(background=false){
 }
 
 openMusic();
+const expansionHandler=window.webkit?.messageHandlers?.musicExpansion;
+if(expansionHandler){
+  const dialog=document.getElementById('mfMusicRoot').shadowRoot.getElementById('lyrics');
+  const notifyPlayer=()=>expansionHandler.postMessage(dialog.open);
+  new MutationObserver(notifyPlayer).observe(dialog,{attributes:true,attributeFilter:['open']});
+  notifyPlayer();
+}
 </script></body></html>

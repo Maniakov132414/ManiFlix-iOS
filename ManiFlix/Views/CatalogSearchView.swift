@@ -37,13 +37,13 @@ struct CatalogSearchView: View {
         .adaptiveGlassCapsule(interactive: false)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(.regularMaterial)
     }
 
     var body: some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                searchBar
                 Button {
                     Haptics.impact(.light)
                     showGenrePicker = true
@@ -115,14 +115,13 @@ struct CatalogSearchView: View {
                         .padding(.bottom, 92)
                 }
             }
-            .padding(.vertical, 10)
+            .padding(.bottom, 10)
         }
         .background(ManiFlixTheme.background(scheme: colorScheme).ignoresSafeArea())
         .readContainerWidth($containerWidth)
         .adaptiveSoftScrollEdge()
         .sheet(isPresented: $showGenrePicker) { GenrePickerView() }
-        .navigationTitle(prefs.tr("Tìm kiếm", "Search"))
-        .safeAreaInset(edge: .top, spacing: 0) { searchBar }
+        .navigationBarHidden(true)
     }
 }
 
