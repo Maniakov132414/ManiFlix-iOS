@@ -6,6 +6,39 @@ struct CatalogSearchView: View {
     @State private var containerWidth: CGFloat = UIScreen.main.bounds.width
     @State private var query: String = ""
     @State private var showGenrePicker = false
+    @FocusState private var editingQuery: Bool
+
+    private var searchBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+            TextField(prefs.tr("Tên phim, diễn viên...", "Film, actor..."), text: $query)
+                .textFieldStyle(.plain)
+                .focused($editingQuery)
+                .submitLabel(.search)
+                .disableAutocorrection(true)
+                .onSubmit { editingQuery = false }
+                .accessibilityIdentifier("catalog-query")
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                    editingQuery = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(prefs.tr("Xóa từ khóa", "Clear search"))
+                .accessibilityIdentifier("clear-query")
+            }
+        }
+        .frame(minHeight: 48)
+        .padding(.leading, 16)
+        .padding(.trailing, query.isEmpty ? 16 : 4)
+        .adaptiveGlassCapsule(interactive: false)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.regularMaterial)
+    }
 
     var body: some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -89,7 +122,7 @@ struct CatalogSearchView: View {
         .adaptiveSoftScrollEdge()
         .sheet(isPresented: $showGenrePicker) { GenrePickerView() }
         .navigationTitle(prefs.tr("Tìm kiếm", "Search"))
-        .searchable(text: $query, prompt: prefs.tr("Tên phim, diễn viên...", "Film, actor..."))
+        .safeAreaInset(edge: .top, spacing: 0) { searchBar }
     }
 }
 

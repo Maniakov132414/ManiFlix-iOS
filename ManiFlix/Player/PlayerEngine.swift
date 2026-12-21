@@ -421,7 +421,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         lastLiveFramePushAt = 0
         let asset = AVURLAsset(url: url, options: [
             "AVURLAssetHTTPHeaderFieldsKey": [
-                "User-Agent": "ManiFlix/3.6.0 (iPhone; iOS 18.0)"
+                "User-Agent": "ManiFlix/3.6.1 (iPhone; iOS 18.0)"
             ]
         ])
         let item = AVPlayerItem(asset: asset)

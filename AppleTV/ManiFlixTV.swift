@@ -33,17 +33,21 @@ private enum SectionTV: String, CaseIterable {
 
 private struct Cinema: View {
     @State private var selection = SectionTV.discover
+    @State private var previousTab = SectionTV.discover
     @State private var saved = (try? JSONDecoder().decode([Film].self, from: UserDefaults.standard.data(forKey: "shelf") ?? Data())) ?? []
     var body: some View {
         TabView(selection: $selection) {
             ForEach(SectionTV.allCases, id: \.self) { section in
                 NavigationStack {
-                    if section == .music { TVMusic() }
+                    if section == .music { TVMusic(onBack: { selection = previousTab }) }
                     else { Catalog(section: section, saved: $saved) }
                 }
                 .tabItem { Label(section.rawValue, systemImage: section.symbol) }
                 .tag(section)
             }
+        }
+        .onChange(of: selection) { old, new in
+            if new == .music && old != .music { previousTab = old }
         }
         .onChange(of: saved) { films in
             if let data = try? JSONEncoder().encode(films) { UserDefaults.standard.set(data, forKey: "shelf") }
@@ -93,6 +97,27 @@ private struct Headline: View {
     }
 }
 
+struct TVSearchField: View {
+    let prompt: String
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Image(systemName: "magnifyingglass")
+            TextField(prompt, text: $text)
+                .textFieldStyle(.plain)
+                .focused($focused)
+                .accessibilityLabel(prompt)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 26)
+        .frame(height: 76)
+        .background(.white.opacity(focused ? 0.22 : 0.12), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(focused ? 0.95 : 0.22), lineWidth: focused ? 4 : 2))
+    }
+}
+
 private struct Catalog: View {
     let section: SectionTV
     @Binding var saved: [Film]
@@ -110,10 +135,10 @@ private struct Catalog: View {
             SceneArt(film: featured)
             VStack(alignment: .leading, spacing: 20) {
                 if section == .search {
-                    TextField("Nhập tên phim", text: $text).frame(maxWidth: 880)
+                    TVSearchField(prompt: "Nhập tên phim", text: $text).frame(maxWidth: 880)
                 }
                 if let film = featured {
-                    Headline(film: film).id(film.slug)
+                    Headline(film: film, compact: section == .search).id(film.slug)
                         .frame(height: section == .search ? 300 : 375, alignment: .bottomLeading)
                     HStack {
                         Text(section == .discover ? "Mới cập nhật" : section.rawValue).font(.headline)

@@ -476,6 +476,8 @@ private struct Interlude: View {
 }
 @MainActor
 struct TVMusic: View {
+    var onBack: (() -> Void)? = nil
+    @FocusState private var topAction: String?
     @StateObject private var deck = Deck()
     @State private var songs = [Song]()
     @State private var query = ""
@@ -527,8 +529,13 @@ struct TVMusic: View {
     private var catalog: some View {
         VStack(spacing: 24) {
             HStack(spacing: 30) {
-                Text("Nhạc").font(.largeTitle.bold())
-                TextField("Bài hát hoặc nghệ sĩ", text: $query).frame(width: 540)
+                if let onBack {
+                    Button(action: onBack) { Label("Quay lại", systemImage: "chevron.left") }
+                        .accessibilityIdentifier("music-back")
+                } else {
+                    Text("Nhạc").font(.largeTitle.bold())
+                }
+                TVSearchField(prompt: "Bài hát hoặc nghệ sĩ", text: $query).frame(maxWidth: 540)
                     .onChange(of: query) { _, _ in section = 0 }
                 Spacer()
                 ForEach(0..<3, id: \.self) { i in
@@ -570,6 +577,7 @@ struct TVMusic: View {
                 }.padding(22).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30))
             }
         }.padding(.top, 32)
+        .onExitCommand { onBack?() }
     }
 
     private var controls: some View {
@@ -686,9 +694,17 @@ struct TVMusic: View {
                     Button { deck.changeAutoMix() } label: {
                         Label("AutoMix",systemImage:deck.autoMix ? "checkmark.circle.fill" : "circle")
                     }
+                    .focused($topAction, equals: "mix")
+                    .onMoveCommand { direction in
+                        if direction == .right { topAction = "cinema" }
+                    }
                     Spacer()
                     Button { wake(); cinema = true } label:{ Image(systemName:"arrow.up.left.and.arrow.down.right") }
                         .accessibilityIdentifier("cinema-mode").accessibilityLabel("Chế độ điện ảnh")
+                        .focused($topAction, equals: "cinema")
+                        .onMoveCommand { direction in
+                            if direction == .left { topAction = "mix" }
+                        }
                     Button { deck.expanded = false } label: { Image(systemName: "xmark") }.accessibilityIdentifier("collapse-song")
                 }
                 Spacer()

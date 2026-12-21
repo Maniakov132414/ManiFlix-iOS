@@ -1,0 +1,59 @@
+name: iPhone search navigation
+on:
+  push:
+    branches: [preview/track-visual]
+    paths: ['ManiFlix/Views/CatalogSearchView.swift', 'Tests/CatalogSearchUITests.swift', '.github/workflows/search-simulator.yml']
+permissions:
+  contents: read
+jobs:
+  search:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run search on iPhone
+        run: |
+          set -eu
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)/Contents/Developer"
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+            echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+            unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+            export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
+          fi
+          cat >>project.yml <<'YAML'
+
+            SearchUITests:
+              type: bundle.ui-testing
+              platform: iOS
+              sources: [Tests/CatalogSearchUITests.swift]
+              dependencies:
+                - target: ManiFlix
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: bond.maniakov.maniflix.searchtests
+                  GENERATE_INFOPLIST_FILE: YES
+                  TEST_TARGET_NAME: ManiFlix
+          schemes:
+            Search:
+              build:
+                targets:
+                  ManiFlix: all
+              test:
+                targets: [SearchUITests]
+          YAML
+          xcodegen generate
+          phone=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for k,ds in reversed(list(json.load(sys.stdin)["devices"].items())) if "iOS" in k for d in ds if d["name"].startswith("iPhone")))')
+          xcodebuild -quiet test -scheme Search -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -resultBundlePath Search.xcresult
+      - if: always()
+        run: |
+          if [ -d Search.xcresult ]; then
+            xcrun xcresulttool export attachments --path Search.xcresult --output-path Shots
+          fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Search-Preview
+          path: Shots
