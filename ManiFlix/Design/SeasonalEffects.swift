@@ -288,7 +288,6 @@ struct SeasonalSnowCapOverlay: View {
 struct SeasonalFallingParticlesOverlay: View {
     let season: String
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
     private struct ParticleSeed {
@@ -324,13 +323,13 @@ struct SeasonalFallingParticlesOverlay: View {
         let normalized = season.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let isLight = ManiFlixTheme.isLight(colorScheme)
 
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
             Canvas { context, size in
                 let width = size.width
                 let height = size.height
                 guard width > 0, height > 0 else { return }
 
-                let t = reduceMotion ? 0 : CGFloat(timeline.date.timeIntervalSinceReferenceDate)
+                let t = CGFloat(timeline.date.timeIntervalSinceReferenceDate)
                 let wrapHeight = height + 36
 
                 for p in Self.seeds {

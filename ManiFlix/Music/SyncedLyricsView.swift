@@ -6,7 +6,6 @@ struct SyncedLyricsView: View {
     let onSeek: (TimeInterval) -> Void
 
     @Environment(\.locale) private var locale
-    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     private var english: Bool { locale.languageCode == "en" }
 
@@ -28,7 +27,7 @@ struct SyncedLyricsView: View {
             }
             .onAppear { center(index, proxy: proxy, animated: false) }
             .onChange(of: index) { value in
-                if !voiceOver { center(value, proxy: proxy, animated: !reducedMotion) }
+                if !voiceOver { center(value, proxy: proxy, animated: true) }
             }
         }
     }
@@ -49,8 +48,8 @@ struct SyncedLyricsView: View {
                 .multilineTextAlignment(.leading)
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
-                .scaleEffect(active || reducedMotion ? 1 : 0.95, anchor: .leading)
-                .animation(reducedMotion ? nil : .easeInOut(duration: 0.34), value: active)
+                .scaleEffect(active ? 1 : 0.95, anchor: .leading)
+                .animation(.easeInOut(duration: 0.34), value: active)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .padding(.vertical, 7)
             .contentShape(Rectangle())

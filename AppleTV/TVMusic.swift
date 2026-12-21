@@ -582,7 +582,6 @@ struct TVMusic: View {
     }
     private func stamp(_ n: Double) -> String { String(format: "%d:%02d", Int(n)/60, Int(n)%60) }
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var cinema = false
     @State private var hud = true
     @State private var activity = 0
@@ -597,9 +596,7 @@ struct TVMusic: View {
                 AsyncImage(url:song.backdrop) { image in image.resizable().scaledToFill() }
                     placeholder:{ Color(white:0.09) }
                     .frame(width:g.size.width,height:g.size.height).clipped().id(song.id)
-                if !reduceMotion {
-                    TVLoop(id:song.id,wide:true).frame(width:g.size.width,height:g.size.height)
-                }
+                TVLoop(id:song.id,wide:true).frame(width:g.size.width,height:g.size.height)
                 if let next = deck.incoming, deck.overlap > 0 {
                     AsyncImage(url:next.backdrop) { image in image.resizable().scaledToFill() }
                         placeholder:{ Color.clear }
@@ -652,7 +649,7 @@ struct TVMusic: View {
                 VStack(spacing: 19) {
                     ZStack {
                         Cover(song: song,size:465)
-                        if !reduceMotion { TVLoop(id:song.id,wide:false).frame(width:465,height:465).clipShape(RoundedRectangle(cornerRadius:26)) }
+                        TVLoop(id:song.id,wide:false).frame(width:465,height:465).clipShape(RoundedRectangle(cornerRadius:26))
                         if deck.overlap > 0, let next = deck.incoming {
                             Cover(song:next,size:465).opacity(deck.overlap)
                         }

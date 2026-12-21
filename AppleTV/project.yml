@@ -28,7 +28,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: bond.maniakov.maniflix.tv
         PRODUCT_NAME: ManiFlixTV
         MARKETING_VERSION: 3.5.0
-        CURRENT_PROJECT_VERSION: 363
+        CURRENT_PROJECT_VERSION: 364
         SWIFT_OBJC_BRIDGING_HEADER: TransitionEQ.h
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES
