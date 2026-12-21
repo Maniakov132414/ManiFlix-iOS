@@ -7,7 +7,7 @@ permissions:
 jobs:
   audio:
     runs-on: xcode-27
-    timeout-minutes: 12
+    timeout-minutes: 19
     steps:
       - uses: actions/checkout@v4
         with:

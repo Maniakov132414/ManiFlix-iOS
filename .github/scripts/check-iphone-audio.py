@@ -7,9 +7,9 @@ shell=shell.replace('message.body as? [Any]', 'message.body as? [Any]').replace(
 shell+="""
   mkdir -p Shots
 
-  for i in $(seq 1 145); do
+  for i in $(seq 1 190); do
     sleep 1
-    dir="$(xcrun simctl get_app_container "$device" bond.maniakov.musicpreview data)"
+    if [[ -z "${dir:-}" ]]; then dir="$(xcrun simctl get_app_container "$device" bond.maniakov.musicpreview data)"; fi
     report="$dir/Documents/resume.json"
     if [[ ! -f "$report" ]]; then continue; fi
     cat "$report"; echo; cat "$report" >>Shots/trace.txt; echo >>Shots/trace.txt

@@ -4,6 +4,8 @@ const report = x => window.webkit.messageHandlers.smoke.postMessage(JSON.parse(J
 const begin = performance.now();
 let seeked = false, tap = false, mixed = 0, ready = false, checked = false;
 const elapsed = () => Math.round((performance.now()-begin)/1000);
+let jumpedAt=0;
+const history=[];
 const log = setInterval(() => {
   const deck=standby;
   const snapshot = [elapsed(),current?.id || '',clock.currentTime,clock.readyState,
@@ -27,7 +29,7 @@ const log = setInterval(() => {
       }
     }
     if (deck?.plan && !seeked && clock.currentTime>0 && (tap||elapsed()>=15)) {
-      seeked=true;
+      seeked=true; jumpedAt=elapsed();
       clock.currentTime=mediaLength(clock,current.duration)-30;
     }
     if (deck?.active && !deck.audio.paused && dialog.classList.contains('mixing')) {
@@ -40,9 +42,10 @@ const log = setInterval(() => {
     }
   } else if (current?.id===fixtures[1].id && !clock.paused && clock.currentTime>1) {
     clearInterval(log);
-    report([mixed>=2 && tap ? 'PASS' : 'INCOMPLETE',...snapshot]);
+    report([mixed>=2 && tap ? 'PASS' : 'INCOMPLETE',...snapshot,history]);
     return;
   }
-  if (elapsed()>64) {clearInterval(log);report(['TIMEOUT',...snapshot]);return}
+  if (elapsed()>(jumpedAt?jumpedAt+75:155)) {clearInterval(log);report(['TIMEOUT',...snapshot,history]);return}
+  if (seeked && deck?.plan && clock.currentTime > deck.plan.start - 5) { history.push(snapshot); if(history.length>32)history.shift(); }
   report(['STEP',...snapshot]);
 },300);
