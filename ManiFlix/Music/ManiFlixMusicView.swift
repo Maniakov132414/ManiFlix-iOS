@@ -8,13 +8,22 @@ struct ManiFlixMusicView: View {
     @State private var waiting = AppState.shared.activeEngine != nil
     @ObservedObject private var prefs = AppPreferences.shared
 
-    private var fullPlayer: Bool { expanded && UIDevice.current.userInterfaceIdiom == .phone }
+    private var phone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+    private var fullPlayer: Bool { expanded && phone }
+
+    // Match Music.html behind the status bar and floating tabs. Keep the
+    // library controls and the mini-player within the safe area.
+    private var musicBackground: Color {
+        Color(.sRGB, red: 11.0 / 255, green: 11.0 / 255, blue: 16.0 / 255)
+    }
 
     @ViewBuilder private var player: some View {
         let surface = MusicSurface(onExpansion: { expanded = $0 })
             .ignoresSafeArea(.container, edges: fullPlayer ? .vertical : [])
         if #available(iOS 16.0, *) {
-            surface.toolbar(fullPlayer ? .hidden : .automatic, for: .tabBar)
+            surface
+                .toolbar(fullPlayer ? .hidden : .automatic, for: .tabBar)
+                .toolbarBackground(phone ? .hidden : .automatic, for: .tabBar)
         } else {
             surface
         }
@@ -26,7 +35,18 @@ struct ManiFlixMusicView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle("")
-        .navigationBarHidden(fullPlayer)
+        .background(musicBackground.ignoresSafeArea())
+        .navigationBarBackButtonHidden(phone)
+        .navigationBarHidden(phone)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 18, coordinateSpace: .global)
+                .onEnded { drag in
+                    guard phone, !expanded, !waiting, drag.startLocation.x <= 24,
+                          drag.translation.width > 80,
+                          drag.translation.width > abs(drag.translation.height) * 2 else { return }
+                    dismiss()
+                }
+        )
         .alert(prefs.tr("Dừng phim để nghe nhạc?", "Stop the movie to play music?"),
                isPresented: $waiting) {
             Button(prefs.tr("Nghe nhạc", "Play music")) { AppState.shared.stopPlaybackCompletely() }
