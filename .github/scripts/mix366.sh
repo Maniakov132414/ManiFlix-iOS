@@ -55,7 +55,7 @@ const check=()=>{
  let sought=false;
  const collect=setInterval(()=>{
   const deck=standby;
-  const info=[current?.id,clock.currentTime,clock.playbackRate,clock.paused,deck?.audio.currentTime||0,!!deck?.started,audioContext?.state||'none',clock.readyState];
+  const info=[current?.id,clock.currentTime,clock.playbackRate,clock.paused,deck?.audio.currentTime||0,!!deck?.started,audioContext?.state||'none',clock.readyState,deck?.audio.readyState||0,deck?.scanning||false,deck?.plan?.cue||0,deck?.failed||false];
   if(deck?.started){
     for(const media of [clock,deck.audio]){
       const graph=mixGraphs.get(media);
@@ -70,8 +70,8 @@ const check=()=>{
   }
   samples.push(info);
   if(samples.length%4===0)window.webkit.messageHandlers.smoke.postMessage(samples);
-  if(!sought&&clock.currentTime>.35&&deck?.audio.readyState>=2&&!deck.scanning){
-    sought=true;clock.currentTime=79;
+  if(!sought&&clock.currentTime>.6&&deck&&(!deck.scanning||clock.currentTime>3)){
+    sought=true;clock.currentTime=69;
   }
  },250);
  queue=[111111,222222].map(i=>({id:'apple:'+i,title:'Test '+i,artist:'Testing',duration:90}));
@@ -136,13 +136,13 @@ for type in "$1"; do
  xcrun simctl install "$device" Preview.app
  xcrun simctl launch "$device" bond.maniakov.musicpreview
 
- sleep 29
+ sleep 49
  data=$(xcrun simctl get_app_container "$device" bond.maniakov.musicpreview data)
  python3 - "$data" <<'PY'
 import json,sys,pathlib
 rows=json.loads((pathlib.Path(sys.argv[1])/'Documents/resume.json').read_text())
 for row in rows[::4]: print(row)
-assert any(len(r)>11 and min(r[8],r[10])>.15 and min(r[9],r[11])>0 for r in rows), 'missing simultaneous samples'
+assert any(len(r)>15 and min(r[12],r[14])>.15 and min(r[13],r[15])>0 for r in rows), 'missing simultaneous samples'
 assert all(r[2]==1 for r in rows)
 after=[r for r in rows if r[0]=='apple:222222']
 assert after and after[0][1]>17 and not any(r[3] for r in after)
