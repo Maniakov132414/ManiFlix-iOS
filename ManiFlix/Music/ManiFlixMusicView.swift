@@ -1,5 +1,8 @@
 import SwiftUI
 import WebKit
+#if os(iOS)
+import AVFoundation
+#endif
 
 #if os(iOS)
 struct ManiFlixMusicView: View {
@@ -76,6 +79,7 @@ final class MusicNavigation: NSObject, WKNavigationDelegate, WKScriptMessageHand
         }
         #if os(iOS)
         scripts.add(self, name: "musicExpansion")
+        scripts.add(self, name: "musicPlayback")
         let english = AppPreferences.shared.tr("vi", "en") == "en"
         scripts.addUserScript(WKUserScript(source: "window.mfEnglish=\(english)", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         #endif
@@ -94,6 +98,23 @@ final class MusicNavigation: NSObject, WKNavigationDelegate, WKScriptMessageHand
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        #if os(iOS)
+        // Activate only when the music surface starts playback, never on navigation.
+        if message.frameInfo.isMainFrame, message.name == "musicPlayback" {
+            let session = AVAudioSession.sharedInstance()
+            do {
+                if session.category != .playback || session.mode != .default {
+                    try session.setCategory(.playback, mode: .default)
+                }
+                try session.setActive(true)
+            } catch {
+                #if DEBUG
+                print("Music audio session unavailable", error.localizedDescription)
+                #endif
+            }
+            return
+        }
+        #endif
         if message.frameInfo.isMainFrame, message.name == "musicExpansion" {
             if let value = message.body as? Bool { onExpansion?(value) }
             return
