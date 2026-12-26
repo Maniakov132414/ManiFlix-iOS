@@ -417,6 +417,10 @@ struct DiscoverView: View {
         return featured[safe: heroSelection]?.displayPosterURL ?? featured.first?.displayPosterURL
     }
 
+    private var heroPixelSize: CGFloat {
+        horizontalSizeClass == .regular ? 1920 : 1440
+    }
+
     private var heroCardHeight: CGFloat {
         horizontalSizeClass == .regular ? 346 : 294
     }
@@ -465,6 +469,7 @@ struct DiscoverView: View {
 
                             if !visibleHero.isEmpty {
                                 let featured = Array(visibleHero.prefix(5))
+                                let bannerURLs = featured.compactMap { $0.displayThumbURL ?? $0.displayPosterURL }
                                 VStack(spacing: 10) {
                                     ZStack {
                                         TabView(selection: $heroSelection) {
@@ -475,6 +480,9 @@ struct DiscoverView: View {
                                         }
                                         .frame(height: heroTabHeight)
                                         .tabViewStyle(.page(indexDisplayMode: .never))
+                                        .task(id: bannerURLs) {
+                                            await CachedPosterImage.preloadBanners(bannerURLs, maxPixelSize: heroPixelSize)
+                                        }
 
                                         if featured.count > 1 {
                                             HStack {
@@ -748,7 +756,7 @@ struct DiscoverView: View {
                     CachedPosterImage(
                         url: movie.displayThumbURL ?? movie.displayPosterURL,
                         fallbackURL: movie.displayPosterURL,
-                        maxPixelSize: 960
+                        maxPixelSize: heroPixelSize
                     )
                         .frame(maxWidth: .infinity)
                         .frame(height: heroCardHeight)

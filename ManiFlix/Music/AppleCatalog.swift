@@ -2,6 +2,10 @@ import Foundation
 
 struct AppleTrack: Identifiable, Decodable {
     let id: String
+    let artistID: Int64?
+    let collectionID: Int64?
+    let discNumber: Int
+    let trackNumber: Int
     let title: String
     let artist: String
     let cover: URL?
@@ -12,13 +16,17 @@ struct AppleTrack: Identifiable, Decodable {
     var lyricsID: String { "apple:" + id }
 
     private enum Key: String, CodingKey {
-        case kind, artistName, artworkUrl100
+        case kind, artistName, artistId, artworkUrl100, collectionId, discNumber, trackNumber
         case id, name, url
         case trackId, trackName, trackViewUrl, trackTimeMillis
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
+        artistID = try? c.decode(Int64.self, forKey: .artistId)
+        collectionID = try? c.decode(Int64.self, forKey: .collectionId)
+        discNumber = (try? c.decode(Int.self, forKey: .discNumber)) ?? 1
+        trackNumber = (try? c.decode(Int.self, forKey: .trackNumber)) ?? 0
         let kind = try c.decode(String.self, forKey: .kind)
         let chart = kind == "songs"
         guard chart || kind == "song" else { throw URLError(.cannotParseResponse) }
@@ -104,14 +112,14 @@ enum AppleCatalog {
         return try itunes("search", item: URLQueryItem(name: "term", value: term))
     }
 
-    private static func itunes(_ path: String, item: URLQueryItem) throws -> URL {
+    private static func itunes(_ path: String, item: URLQueryItem, entity: String = "song", limit: Int = 50) throws -> URL {
         var parts = URLComponents()
         parts.scheme = "https"
         parts.host = "itunes.apple.com"
         parts.path = "/" + path
         parts.queryItems = [item, URLQueryItem(name: "country", value: "VN"),
-                            URLQueryItem(name: "media", value: "music"), URLQueryItem(name: "entity", value: "song"),
-                            URLQueryItem(name: "limit", value: "50")]
+                            URLQueryItem(name: "media", value: "music"), URLQueryItem(name: "entity", value: entity),
+                            URLQueryItem(name: "limit", value: String(limit))]
         parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         guard let url = parts.url else { throw URLError(.badURL) }
         return url
@@ -119,6 +127,59 @@ enum AppleCatalog {
 
     static func fetch(_ query: String) async throws -> [AppleTrack] {
         try await request(endpoint(query), query: query)
+    }
+
+    struct Release: Identifiable, Decodable {
+        let collectionId: Int64
+        let artistId: Int64
+        let collectionName: String
+        let releaseDate: String
+        let trackCount: Int
+        let collectionExplicitness: String?
+        let artworkUrl100: URL?
+        var id: Int64 { collectionId }
+        var single: Bool {
+            let name = collectionName.lowercased()
+            return name.hasSuffix(" - single") || name.hasSuffix(" - ep")
+        }
+        var artwork: URL? {
+            guard let url = artworkUrl100, url.scheme == "https", url.host?.hasSuffix(".mzstatic.com") == true else { return nil }
+            return URL(string: url.absoluteString.replacingOccurrences(of: "100x100bb", with: "400x400bb"))
+        }
+    }
+    private struct ReleaseRow: Decodable {
+        let release: Release?
+        init(from decoder: Decoder) throws { release = try? Release(from: decoder) }
+    }
+    private struct Discography: Decodable { let results: [ReleaseRow] }
+
+    static func artistReleases(_ id: Int64) async throws -> [Release] {
+        let url = try itunes("lookup", item: URLQueryItem(name: "id", value: String(id)), entity: "album", limit: 100)
+        let data = try await payload(url)
+        let rows = try JSONDecoder().decode(Discography.self, from: data).results
+        var seen = Set<String>()
+        return rows.compactMap(\.release).filter {
+            let key = "\($0.collectionName)|\($0.releaseDate)|\($0.trackCount)|\($0.collectionExplicitness ?? "")"
+            return $0.artistId == id && seen.insert(key).inserted
+        }.sorted { $0.releaseDate > $1.releaseDate }
+    }
+
+    static func releaseSongs(_ id: Int64) async throws -> [AppleTrack] {
+        let url = try itunes("lookup", item: URLQueryItem(name: "id", value: String(id)), limit: 200)
+        return try await request(url, query: "").filter { $0.collectionID == id }
+            .sorted { ($0.discNumber, $0.trackNumber) < ($1.discNumber, $1.trackNumber) }
+    }
+
+    static func artistSongs(trackID: String, artistID: Int64?) async throws -> [AppleTrack] {
+        var key = artistID
+        if key == nil {
+            let url = try itunes("lookup", item: URLQueryItem(name: "id", value: trackID))
+            let rows = try await request(url, query: "")
+            key = rows.first(where: { $0.id == trackID })?.artistID
+        }
+        guard let key else { throw Failure.unavailable }
+        let url = try itunes("lookup", item: URLQueryItem(name: "id", value: String(key)))
+        return try await request(url, query: "").filter { $0.artistID == key }
     }
 
     // RSS has no duration. Resolve only the song whose lyrics were requested.
@@ -131,12 +192,17 @@ enum AppleCatalog {
     }
 
     private static func request(_ url: URL, query: String) async throws -> [AppleTrack] {
+        let data = try await payload(url)
+        return try decode(data, query: query)
+    }
+
+    private static func payload(_ url: URL) async throws -> Data {
         let (data, response) = try await session.data(from: url)
         guard let http = response as? HTTPURLResponse else { throw Failure.unavailable }
         if http.statusCode == 429 { throw Failure.rateLimited }
         guard http.statusCode == 200, data.count <= 2_097_152 else { throw Failure.unavailable }
         try Task.checkCancellation()
-        return try decode(data, query: query)
+        return data
     }
 
     static func playerArtwork(_ url: URL) async throws -> Data {

@@ -536,7 +536,7 @@ struct CachedPosterImage: View {
         if let primary = url, let hit = ImageCacheStore.shared.image(for: primary, maxPixelSize: maxPixelSize) {
             return hit
         }
-        if let fb = fallbackURL, let hit = ImageCacheStore.shared.image(for: fb, maxPixelSize: maxPixelSize) {
+        if url == nil, let fb = fallbackURL, let hit = ImageCacheStore.shared.image(for: fb, maxPixelSize: maxPixelSize) {
             return hit
         }
         return nil
@@ -576,7 +576,21 @@ struct CachedPosterImage: View {
         }
     }
 
-    private static func downsample(data: Data, maxPixelSize: CGFloat) -> UIImage? {
+    // Join the same per-URL fetches as the visible cards, including during fast swipes.
+    static func preloadBanners(_ urls: [URL], maxPixelSize: CGFloat) async {
+        await withTaskGroup(of: Void.self) { group in
+            for url in Set(urls.prefix(5)) {
+                group.addTask {
+                    guard !Task.isCancelled else { return }
+                    _ = await ImageCacheStore.shared.loadOrFetch(
+                        url: url, maxPixelSize: maxPixelSize, downsample: Self.downsample
+                    )
+                }
+            }
+        }
+    }
+
+    nonisolated private static func downsample(data: Data, maxPixelSize: CGFloat) -> UIImage? {
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else {
             return UIImage(data: data)
