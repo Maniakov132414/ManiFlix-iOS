@@ -128,7 +128,7 @@ final class ManiFlixAPI {
         req.httpMethod = method
         req.timeoutInterval = requestTimeout
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("ManiFlix/3.6.7", forHTTPHeaderField: "User-Agent")
+        req.setValue("ManiFlix/3.6.8", forHTTPHeaderField: "User-Agent")
         if forceRefresh {
             req.cachePolicy = .reloadIgnoringLocalCacheData
         }

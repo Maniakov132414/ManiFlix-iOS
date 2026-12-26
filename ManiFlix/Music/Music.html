@@ -1103,6 +1103,12 @@ nav button[aria-pressed=true],nav button[aria-pressed=true]:hover{color:white!im
 @media(prefers-reduced-motion:no-preference) and (forced-colors:none){
  #lyrics.synced #lines:not(.reading) button[data-soft]:not(:hover,:focus-visible,.active){filter:blur(1.6px)}
  #lyrics.synced #lines:not(.reading) button[data-soft=near]:not(:hover,:focus-visible,.active){filter:blur(.75px)}
+ /* Avoid offscreen blur tiles on WebKit when lyrics scroll over an animated cover. */
+ @supports (-webkit-touch-callout:none){
+  #lyrics.synced #lines:not(.reading) button[data-soft]:not(:hover,:focus-visible,.active){filter:none;opacity:.56}
+  #lyrics.synced #lines:not(.reading) button[data-soft=near]:not(:hover,:focus-visible,.active){filter:none;opacity:.8}
+  #lyrics.synced #lines button[data-soft]{transition:opacity .28s ease,color .28s ease}
+ }
 }
 @media(prefers-reduced-motion:reduce){#compact,#compact #miniOpen .mini-art,#lyrics #lines button{transition:none}}
 @media(prefers-reduced-transparency:reduce){#compact{background:#19191f;backdrop-filter:none;-webkit-backdrop-filter:none}}
@@ -1403,7 +1409,7 @@ function startManiFlixMusic(root) {
     }
     miniTime(ready,length,t,playing);
   }
-  let failedTrack=null;
+  let handedOff=null,failedTrack=null;
   function retryTrack(){
     if(!current||failedTrack!==current||mode!=='song')return;
     failedTrack=null;
@@ -1434,6 +1440,7 @@ function startManiFlixMusic(root) {
     window.webkit?.messageHandlers?.musicPlayback?.postMessage(true);
   }
   function playAudio(){
+    if(handedOff)return;
     activatePlayback();
     unlockMix();
     if((clarity||spatial)&&audioContext)try{mixGraph(clock)}catch{}
@@ -2578,6 +2585,7 @@ function startManiFlixMusic(root) {
     }
     applySkin();
   }
+  const albumClips=new Map();
   function refreshArtwork(){
     applySkin();
     if(primary!=='animated'){stopArtwork();return}
@@ -2603,6 +2611,10 @@ function startManiFlixMusic(root) {
       v.setAttribute('aria-hidden','true');v.setAttribute('disableRemotePlayback','');v.tabIndex=-1;
       const urls=[data.mp4,v.canPlayType('application/vnd.apple.mpegurl')&&data.hls].filter(url=>typeof url==='string'&&/^https:\/\/mvod\.itunes\.apple\.com\/itunes-assets\/HLSVideo\d+\//.test(url));
       // Accept only this recording's clip. Never use a remote URL from a track lookup.
+      if(data.mp4&&urls.includes(data.mp4)){
+        if(albumClips.size>=24)albumClips.delete(albumClips.keys().next().value);
+        albumClips.set(artId,data.mp4);
+      }
       const trackURL='/api/music/track-art?id='+encodeURIComponent(artId);
       if(motionChoice==='track')urls.length=0;
       if(motionChoice!=='album'&&data.trackClip===artId)urls.unshift(trackURL);
@@ -5535,6 +5547,7 @@ function tailTransition(a,b,earliest){
     }catch{abandonMix(deck)}
   }
   function mixTick(){
+    if(handedOff)return;
     const next=nextSong();
     if((standby?.t??null)!==next)prepareNext();
     if(!standby||clock.seeking||clock.paused||!canHear()||!Number.isFinite(clock.duration)||mode!=='song')return;
@@ -5633,6 +5646,7 @@ function tailTransition(a,b,earliest){
     note.textContent='';if(ready.paused)playAudio();else publishPlayback();startClock();prepareNext();
   }
   function publishPlayback(){
+    if(handedOff)return;
     const session=navigator.mediaSession;
     if(!session||!current||mode!=='song')return;
     try{
@@ -6153,6 +6167,46 @@ function tailTransition(a,b,earliest){
   }
   window.addEventListener('pagehide',saveSession);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)saveSession()});
+  // Give iOS the song and a bounded queue, never a stream URL or credentials.
+
+  window.mfTakePlayback=()=>{
+    saveSession();
+    const bridge=window.webkit?.messageHandlers?.nativeMusic;
+    if(!bridge||handedOff||!current||mode!=='song'||clock.paused||clock.ended||!canHear())return;
+    const slot=queue.indexOf(current),start=Math.max(0,slot-10);
+    const items=slot<0?[current]:queue.slice(start,start+110);
+    const packet={
+      index:slot<0?0:slot-start,seconds:clock.currentTime,volume:clock.muted?0:clock.volume,
+      repeating:clock.loop,motion:albumClips.get(current.id)||null,
+      queue:items.map(t=>({id:t.id,title:t.title,artist:t.artist,albumName:t.albumName,cover:t.cover,duration:t.duration}))
+    };
+    handedOff={id:current.id,seconds:packet.seconds,play:true};
+    clearDeck();
+    clock.pause();
+    remoteControls(false);
+    try{bridge.postMessage(JSON.stringify(packet))}catch{window.mfReturnPlayback(null)}
+  };
+  window.mfReturnPlayback=state=>{
+    const prior=handedOff;handedOff=null;
+    if(!prior||prior.id!==current?.id||mode!=='song')return;
+    const {id,seconds,play}=state||prior;
+    remoteControls(true);
+    const target=queue.find(t=>t.id===id);
+    if(target&&target!==current){
+      showSong(target,'song',seconds);
+      checkpoint.play=play;
+      return;
+    }
+    if(canHear()){
+      resumeAt=null;
+      checkpoint={seconds,play};
+      if(Math.abs(clock.currentTime-seconds)>.15)clock.currentTime=seconds;
+      if(play)playAudio();
+      displayClock();prepareNext();publishPlayback();saveSession();
+    }else if(play){
+      showSong(current,'song',seconds);checkpoint.play=true;
+    }
+  };
   window.mfCheckpoint=saveSession;
   window.mfSuspend=()=>{saveSession();clock.pause();ytPlayer?.pauseVideo?.()};
   window.mfBack=()=>{
