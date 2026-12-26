@@ -14,11 +14,11 @@ final class UpdateManager: ObservableObject {
     private let snoozeUntilKey = "update.softSnoozeUntil"
 
     var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "3.6.6"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "3.6.7"
     }
 
     var currentBuild: String {
-        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "372"
+        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "373"
     }
 
     var displayVersion: String {

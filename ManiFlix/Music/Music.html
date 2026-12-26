@@ -1052,6 +1052,76 @@ nav button[aria-pressed=true],nav button[aria-pressed=true]:hover{color:white!im
 #lyrics.cinema[open] #closeLyrics{z-index:4;background:#11131b55}
 @media(max-height:460px){#lyrics.cinema[open]:not(.cine-idle) .cine-caption{transform:translateY(-116px)}#lyrics.cinema[open] #deskSound{display:none}}
 
+#lyrics #trackNotice button{color:white;background:#ffffff21;font-weight:650;min-height:36px;padding:5px 11px;margin:3px;border-radius:18px}
+#lyrics #trackNotice button:hover{background:#ffffff36}
+#lyrics #trackNotice:has(button){text-align:center;background-color:#12131bd9}
+/* Keep playback controls reachable while browsing. */
+#compact{
+  width:min(1020px,calc(100% - 28px));margin-inline:auto;bottom:calc(12px + var(--nav-h,0px) + var(--player-safe,0px));
+  padding:9px 18px;gap:12px;border:1px solid #ffffff28;border-radius:30px;
+  background:linear-gradient(155deg,#ffffff12,transparent 52%),#14141bec;
+  box-shadow:0 8px 30px #0004,inset 0 1px 0 #ffffff0d;
+  transition:width .4s var(--glide),padding .36s var(--glide),opacity .26s,translate .32s var(--glide)
+}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ #compact{background-color:#131319b8;-webkit-backdrop-filter:blur(26px) saturate(150%);backdrop-filter:blur(26px) saturate(150%)}
+}
+#compact #miniOpen .mini-art{border-radius:14px;transition:width .36s var(--glide)}
+#compact.condensed{width:min(790px,calc(100% - 40px));padding:6px 14px}
+#compact.condensed #miniOpen .mini-art{width:40px}
+@media(max-width:1000px){
+ #compact{grid-template-columns:minmax(0,1fr) minmax(180px,32%) auto;gap:5px}
+}
+@media(max-width:768px){
+ #compact{grid-template-columns:minmax(0,1fr) auto auto;gap:0;bottom:calc(6px + var(--nav-h,0px) + var(--player-safe,0px));padding:8px 10px 11px;width:calc(100% - 20px);border-radius:24px}
+ #compact .timeline{left:18px;right:18px;bottom:-4px}
+ #compact.condensed{width:min(395px,calc(100% - 34px));padding:6px 10px 10px}
+ #compact.condensed .mini-tools :is(#miniQueue,#miniLyrics){display:none}
+ #compact.condensed #miniOpen .mini-art{width:34px}
+}
+@media(max-width:385px){#compact .mini-tools #miniLyrics{display:none}}
+#lyrics #lines button{transition:transform .35s ease,filter .32s ease,color .28s ease}
+@media(prefers-reduced-motion:no-preference) and (forced-colors:none){
+ #lyrics.synced #lines:not(.reading) button[data-soft]:not(:hover,:focus-visible,.active){filter:blur(1.6px)}
+ #lyrics.synced #lines:not(.reading) button[data-soft=near]:not(:hover,:focus-visible,.active){filter:blur(.75px)}
+}
+@media(prefers-reduced-motion:reduce){#compact,#compact #miniOpen .mini-art,#lyrics #lines button{transition:none}}
+@media(prefers-reduced-transparency:reduce){#compact{background:#19191f;backdrop-filter:none;-webkit-backdrop-filter:none}}
+#lyrics .timing-panel:not([hidden]){
+ position:absolute;right:4px;bottom:6px;z-index:20;display:grid;
+ grid-template-columns:1fr 1fr;gap:6px;width:min(300px,calc(100% - 8px));padding:12px;
+ max-height:96%;overflow:auto;background:#1a1a21f7;border:1px solid #ffffff29;border-radius:22px;
+ color:white;box-shadow:0 10px 34px #0004;font:600 14px/1.35 system-ui
+}
+#lyrics .timing-panel strong{padding:7px 3px}
+#lyrics .timing-panel output{text-align:right;align-self:center;padding-right:8px;font-variant-numeric:tabular-nums}
+#lyrics .timing-panel button{min-height:42px;background:#ffffff15;border-radius:14px;color:white;font-size:14px}
+#lyrics .timing-panel button:last-child{background:white;color:#19191e}
+#lyrics .timing-panel button:disabled{opacity:.45}
+@media(min-width:769px) and (min-height:491px){
+ #lyrics[open]:not(.cinema,.mv-playing,.lyric-focus,.standalone):not(.cover-only) .stage,
+ #lyrics[open].queue-split .stage{
+   display:grid;grid-template-columns:minmax(0,45fr) minmax(0,55fr);
+   grid-template-rows:minmax(0,1fr);gap:5%;align-items:center;overflow:hidden;padding:3vh 4vw
+ }
+ #lyrics[open].queue-split .verse{display:none}
+ #lyrics[open].queue-split .stage .now-art{width:100%;max-height:100%;overflow:auto;justify-content:safe center}
+ #lyrics[open].queue-split #queueBox:not([hidden]){
+   display:flex;flex-direction:column;position:relative;grid-column:2;grid-row:1;
+   width:100%;min-width:0;max-height:100%;height:100%;background:none;
+   box-shadow:none;border:0;padding:0;z-index:auto
+ }
+ #lyrics.queue-split #queueBox header{padding:10px 0 16px;font-size:clamp(19px,2vw,28px);gap:10px;border-bottom:1px solid #ffffff26}
+ #lyrics.queue-split #queueBox .queue-back{width:40px;height:40px;justify-content:center;border-radius:50%;background:#ffffff14;font:22px system-ui}
+ #lyrics.queue-split #queueBox>div:last-child{min-height:0;max-height:none;flex:1;scroll-padding:10px}
+ #lyrics.queue-split #queueBox>div:last-child button{border-radius:14px;padding:9px 10px;gap:14px}
+ #lyrics.queue-split #queueBox button[aria-current=true]{background:#ffffff1c;color:white}
+ #lyrics.queue-split #queueBox button[aria-current=true]::after{content:'▶';font-size:14px;margin-left:auto}
+ #lyrics.queue-split #queueBox img{height:50px;width:50px;flex:none;object-fit:cover;border-radius:9px}
+ #lyrics.queue-split #queueBox button strong{font-size:16px}
+ #lyrics.queue-split #queueBox button small{font-size:14px;color:#ffffffbc}
+ #lyrics.queue-split #fullQueue{color:#18181c;background:#fff}
+}
 </style>
 <aside id="compact" aria-label="Đang phát" hidden>
   <div class="mini-info"><button id="miniOpen" aria-label="Mở trình phát"><span class="mini-art"><img alt="" referrerpolicy="no-referrer"></span><span><strong></strong><small></small></span></button>
@@ -1271,6 +1341,7 @@ function startManiFlixMusic(root) {
     tabs.mv.hidden=!available;
     tabs.mv.textContent=available?record(current).kind||'MV':'MV';
     if(!current)return;
+    if(current===failedTrack&&mode==='song')showRetryNotice();
     const shortcut=$('.track[data-id="'+current.id+'"] .mv-btn');
     if(shortcut){shortcut.hidden=!available;shortcut.title=tabs.mv.textContent}
   }
@@ -1309,11 +1380,31 @@ function startManiFlixMusic(root) {
     }
     miniTime(ready,length,t,playing);
   }
+  let failedTrack=null;
+  function retryTrack(){
+    if(!current||failedTrack!==current||mode!=='song')return;
+    failedTrack=null;
+    const rec=record(current);
+    delete rec.checked;delete rec.audio;
+    checkpoint.play=true;
+    resolveMode('song');prepareNext();
+  }
+  function showRetryNotice(){
+    note.textContent=navigator.onLine===false?tr('Mất kết nối mạng.','Offline.'):tr('Không tải được âm thanh.','Audio unavailable.');
+    const retry=node('button','',tr('Thử lại','Retry'));
+    retry.onclick=retryTrack;note.append(retry);
+    if(!tabs.mv.hidden){
+      const watch=node('button','',tr('Xem MV','Play MV'));
+      watch.onclick=()=>resolveMode('mv');note.append(watch);
+    }
+  }
   function noSong(){
-    if(!mini.hidden)notice(tr('Chưa có bản thu','Recording unavailable'));
-    note.textContent=tr('Chưa có bản thu cho bài này.','Recording unavailable.');
-    toggle.disabled=true;
+    if(!mini.hidden)notice(tr('Không tải được âm thanh. Nhấn phát để thử lại.','Audio unavailable. Press play to retry.'));
+    failedTrack=current;
+    showRetryNotice();
+    toggle.disabled=false;
     displayClock();
+    for(const btn of [toggle,$('#miniPlay')])btn.setAttribute('aria-label',tr('Thử phát lại','Retry playback'));
   }
   function playAudio(){
     unlockMix();
@@ -1339,6 +1430,10 @@ function startManiFlixMusic(root) {
       const headers={Range:'bytes='+offset+'-'+end};
       if(tag)headers['If-Range']=tag;
       let r=await fetch(url,{headers,signal});
+      if([401,403,404,410].includes(r.status)){
+        await r.body?.cancel().catch(()=>{});
+        throw Object.assign(new Error('Unavailable recording'),{unavailable:true});
+      }
       if([502,503,504].includes(r.status)){
         await r.body?.cancel().catch(()=>{});
         signal.throwIfAborted();
@@ -1412,6 +1507,7 @@ function startManiFlixMusic(root) {
       dropAudio();noSong();return;
     }
     toggle.disabled=false;
+    toggle.setAttribute('aria-label',clock.paused?tr('Phát','Play'):tr('Tạm dừng','Pause'));
     if(checkpoint.seconds>0){
       const position=Math.min(checkpoint.seconds,Math.max(0,d-.1));
       if(resumeAt!==null)resumeAt=position;
@@ -1422,24 +1518,31 @@ function startManiFlixMusic(root) {
   };
   a.onerror=()=>{
     if(a!==clock||mode!=='song'||!current||!a.getAttribute('src'))return;
-    if(retriedAudio<2&&a.error?.code!==1){
+    // A rejected or unsupported source cannot be fixed by reloading it in a loop.
+    const retries=a.error?.code===4?(typeof retryRange==='function'?1:0):2;
+    if(retriedAudio<retries&&a.error?.code!==1){
       retriedAudio++;
       const token=epoch;
       if(a.currentTime>0)checkpoint={seconds:a.currentTime,play:checkpoint.play};
       note.textContent=tr('Đang kết nối lại…','Reconnecting…');
       const valid=()=>token===epoch&&clock===a&&mode==='song';
-      retryRange(a,valid).catch(()=>{if(valid())a.load()});
+      retryRange(a,valid).catch(err=>{
+        if(!valid())return;
+        if(err?.unavailable){dropAudio();noSong();return}
+        a.load();
+      });
       return;
     }
     const item=record(current);delete item.audio;delete item.checked;dropAudio();noSong();
   };
   }
-  toggle.onclick=()=>{if(canHear()){if(clock.paused)playAudio();else clock.pause()}};
+  toggle.onclick=()=>{if(current&&failedTrack===current){retryTrack();return}if(canHear()){if(clock.paused)playAudio();else clock.pause()}};
   function dropAudio(){
     clock._levels=null;
     clearDeck();
     clock.pause();releaseBlob(clock);clock.playbackRate=1;
     if(clock.hasAttribute('src')){clock.removeAttribute('src');clock.load()}
+    failedTrack=null;
     live=false;seeking=false;toggle.disabled=true;scrub.disabled=true;
     cancelAnimationFrame(frame);frame=0;
     // Keep the outgoing lyric layout stable until the fade finishes.
@@ -1581,11 +1684,11 @@ function startManiFlixMusic(root) {
       if(typeof authToken==='string'&&authToken)headers.Authorization='Bearer '+authToken;
       const r=await fetch('/api/music/video',{method:'POST',headers,signal:c.signal,body:JSON.stringify({id:track.id,mode:next})});
       const res=r.ok?await r.json():null;
-      if(pending!==c||track!==current||requestEpoch!==epoch||!clock.hasAttribute('src'))return;
+      if(pending!==c||track!==current||requestEpoch!==epoch||(!clock.hasAttribute('src')&&failedTrack!==track))return;
       if(!ids.song&&validId(res?.songId))ids.song=res.songId;
       if(validId(res?.videoId)&&res.videoId!==ids.failedMV&&res.videoId!==ids.song) {ids.mv=res.videoId;ids.kind=res.videoKind||"MV"}
       refreshMV();
-      if(res){ids.audio=direct;ids.checked=Date.now()+60000}
+      if(res&&failedTrack!==track){ids.audio=direct;ids.checked=Date.now()+60000}
     }catch{}finally{clearTimeout(timeout)}
 
   }
@@ -2625,7 +2728,7 @@ function startManiFlixMusic(root) {
     if(!dialog.open||clock.paused||(!inCinema()&&!desktopLyrics.matches))return;
     idleTimer=setTimeout(()=>{
       if(!dialog.open||clock.paused)return;
-      if(!optionsBox.hidden||!pop.hidden||!languages.hidden||!menu.hidden||root.querySelector('.collab-picker[open]')){
+      if(!optionsBox.hidden||!pop.hidden||!timing.hidden||!languages.hidden||!menu.hidden||root.querySelector('.collab-picker[open]')){
         wakeCinema();return;
       }
       if(inCinema())dialog.classList.add('cine-idle');
@@ -2633,6 +2736,7 @@ function startManiFlixMusic(root) {
     },3100);
   }
   function cinema(on){
+    if(dialog.classList.contains('queue-split'))closeQueue();
     if(on===inCinema())return;
     if(on&&(!dialog.open||mode!=='song'||!current))return;
     hideMenu();hideSources();focusLyrics(false);
@@ -3625,11 +3729,50 @@ function startManiFlixMusic(root) {
       dialog.classList.add('cover-only');
     }
   }
+  // Positive offsets delay the visual clock, including backing parts and breath cues.
+  let lyricDelay=0,delayKey='';
+  const timing=node('section','timing-panel');
+  timing.hidden=true;
+  $('#credit').append(timing);
+  const delayValue=node('output'),earlier=node('button','',tr('Sớm hơn','Earlier')),
+    later=node('button','',tr('Muộn hơn','Later')),clearDelay=node('button','',tr('Đặt lại','Reset')),
+    doneDelay=node('button','',tr('Xong','Done'));
+  timing.append(node('strong','',tr('Căn thời gian lời','Lyrics timing')),delayValue,earlier,later,clearDelay,doneDelay);
+  function readDelay(sheet){
+    const key=sheet&&!sheet.untimed&&current?'mf.lyrics.delay:'+JSON.stringify([current.id,sheet.provider,sheet.source]):'';
+    if(key===delayKey)return;
+    delayKey=key;timing.hidden=true;lyricDelay=0;
+    try{
+      const n=key&&Number(localStorage.getItem(key));
+      if(Number.isInteger(n)&&Math.abs(n)<=300)lyricDelay=n;
+    }catch{}
+  }
+  function drawDelay(){
+    delayValue.textContent=(lyricDelay>0?'+':'')+(lyricDelay/10).toFixed(1)+' s';
+    clearDelay.disabled=!lyricDelay;
+    earlier.disabled=lyricDelay<=-300;later.disabled=lyricDelay>=300;
+  }
+  function changeDelay(n){
+    if(!delayKey)return;
+    lyricDelay=Math.min(300,Math.max(-300,n));drawDelay();
+    try{
+      if(lyricDelay)localStorage.setItem(delayKey,String(lyricDelay));
+      else localStorage.removeItem(delayKey);
+    }catch{notice(tr('Chỉ áp dụng trong phiên này','Applied for this session only'))}
+    syncLine();
+  }
+  earlier.onclick=()=>changeDelay(lyricDelay-1);
+  later.onclick=()=>changeDelay(lyricDelay+1);
+  clearDelay.onclick=()=>changeDelay(0);
+  doneDelay.onclick=()=>{timing.hidden=true;$('#fullMore').focus({preventScroll:true})};
+  dialog.addEventListener('pointerdown',e=>{if(!timing.contains(e.target))timing.hidden=true});
+
   function loadLines(){
     updateLyricButtons();
     stopScroll();cancelAnimationFrame(frame);frame=0;line=-1;letters=[];userScrollUntil=0;
 
     const sheet=savedLRC.get(current?.id);
+    readDelay(sheet);
     const synced=live&&!sheet?.untimed;
     const vocals=sheet?.untimed?sheet.rows:vocalRows(sheet?.rows||[],referenceSheets(current,sheet));
     lines=synced?withBreaths(vocals):vocals.filter(l=>!l.instrumental);
@@ -3659,6 +3802,7 @@ function startManiFlixMusic(root) {
     if(lyricExit){lines=[];return}
     block.inert=false;
     dialog.classList.toggle('synced',synced);
+    block.classList.remove('reading');
     block.replaceChildren();block.hidden=!lines.length;
     $('#lyricStatus').textContent=lines.length?'':tr('Chưa có lời đồng bộ cho bản thu này.','No synced lyrics for this recording.');
     const doc=document.createDocumentFragment();
@@ -3680,7 +3824,7 @@ function startManiFlixMusic(root) {
       if(synced)b.onclick=()=>{
         if(!canHear()||!Number.isFinite(l.start)||l.start<0||l.start>=clock.duration)return;
         stopScroll();clearTimeout(scrollTimer);userScrollUntil=0;
-        clock.currentTime=l.start;syncLine();centerLine();
+        clock.currentTime=Math.max(0,Math.min(clock.duration-.01,l.start+lyricDelay/10));syncLine();centerLine();
       };
       else {b.tabIndex=-1;b.setAttribute('aria-disabled','true')}
       doc.append(b);
@@ -3704,6 +3848,7 @@ function startManiFlixMusic(root) {
   function centerLine(){
     revealLyrics();
     if(!dialog.open||dialog.classList.contains('cover-only')||Date.now()<userScrollUntil)return;
+    block.classList.remove('reading');
     const el=block.children[line];
     if(!el||!block.clientHeight)return;
     anchoredLine=el;anchorY=lineY(el);anchorHeight=el.clientHeight;
@@ -3901,7 +4046,7 @@ function startManiFlixMusic(root) {
     if(!live||line<0||!dialog.open||closingPlayer||dialog.classList.contains('cover-only')||mode!=='song'||document.hidden)return;
     const cue=lines[line],active=block.children[line];
     if(!cue||!active)return;
-    const now=performance.now(),pos=clock.currentTime;
+    const now=performance.now(),pos=clock.currentTime-lyricDelay/10;
     if(sampleTime!==pos||clock.paused||clock.seeking||clock.readyState<3){sampleTime=pos;sampleAt=now}
     const time=pos+Math.min((now-sampleAt)/1000,.095)*clock.playbackRate;
     let moving=!!cue.breath;
@@ -3935,7 +4080,7 @@ function startManiFlixMusic(root) {
   }
   function syncLine(){
     if(!live||!dialog.open||dialog.classList.contains('cover-only')||mode!=='song'||!lines.length||savedLRC.get(current?.id)?.untimed)return;
-    const time=clock.currentTime;
+    const time=clock.currentTime-lyricDelay/10;
     let lo=0,hi=lines.length;
     while(lo<hi){const k=(lo+hi)>>1;if(lines[k].start<=time)lo=k+1;else hi=k}
     const next=lo-1;
@@ -3953,7 +4098,12 @@ function startManiFlixMusic(root) {
         }
       }
       letters=[];
+      for(let i=line-5;i<=line+5;i++)block.children[i]?.removeAttribute('data-soft');
       line=next;
+      if(line>=0)for(let d=2;d<=5;d++)for(const i of [line-d,line+d]){
+        const row=block.children[i];
+        if(row?.tagName==='BUTTON')row.dataset.soft=d===2?'near':'far';
+      }
       const active=block.children[line];
       if(active){
         prepareLetters(active,lines[line],lines[line+1]);
@@ -3965,6 +4115,7 @@ function startManiFlixMusic(root) {
   }
   document.addEventListener('visibilitychange',syncLine);
     for(const name of ['wheel','touchstart','touchmove','touchend','keydown'])block.addEventListener(name,()=>{
+    block.classList.add('reading');
     stopScroll();clearTimeout(scrollTimer);
     userScrollUntil=clock.paused?Infinity:Date.now()+4000;
     if(!clock.paused)scrollTimer=setTimeout(()=>{if(!clock.paused)centerLine()},4100);
@@ -4405,12 +4556,21 @@ async function lookupAlternateLyrics(song, duration, signal, publicContact = '')
     }
     $('#miniDuration').textContent=length?format(length):'–:––';
     const b=$('#miniPlay');
-    b.disabled=!ready;
-    if(b.dataset.playing!==String(playing)){
+    b.disabled=!ready&&failedTrack!==current;
+    if(b.dataset.playing!==String(playing)||failedTrack===current){
       b.dataset.playing=String(playing);icon(b,playing?'pause':'play');
       b.setAttribute('aria-label',toggle.getAttribute('aria-label'));
     }
   }
+  let lastScroll=window.scrollY;
+  window.addEventListener('scroll',()=>{
+    const y=Math.max(0,window.scrollY);
+    if(mini.hidden||dialog.open){lastScroll=y;return}
+    if(y>20&&Math.abs(y-lastScroll)<14)return;
+    mini.classList.toggle('condensed',y>75&&y>lastScroll&&!mini.matches(':focus-within'));
+    lastScroll=y;
+  },{passive:true});
+  mini.addEventListener('focusin',()=>mini.classList.remove('condensed'));
   function miniLayout(){
     if(mini.hidden)return;
     const h=document.documentElement.classList.contains('in-cinema')?0:navBar?.offsetHeight||0;
@@ -4427,6 +4587,7 @@ async function lookupAlternateLyrics(song, duration, signal, publicContact = '')
   }
   function miniMode(on){
     mini.hidden=!on;
+    if(!on)mini.classList.remove('condensed');
     document.documentElement.classList.toggle('mf-audio-on',on);
     if(!on)return;
     art($('#miniOpen img'),current);
@@ -5564,6 +5725,15 @@ function tailTransition(a,b,earliest){
         dialog.classList.remove('cover-only');requestAnimationFrame(centerLine);
         openSources();
       });
+      if(t===current&&mode==='song'&&sheet?.rows?.length&&!sheet.untimed){
+        setting('M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 7v5l4 2',tr('Căn thời gian lời','Lyrics timing'),
+          tr('Chỉnh sớm hoặc muộn từng 0,1 giây','Adjust by 0.1 seconds'),()=>{
+            if(!dialog.open)expandPlayer(true);
+            dialog.classList.remove('cover-only');hideSources();closeLanguages();closeQueue();
+            readDelay(sheet);drawDelay();timing.hidden=false;wakeCinema();requestAnimationFrame(centerLine);
+            doneDelay.focus({preventScroll:true});
+          });
+      }
       option('list',tr('Xem hàng đợi','View queue'),()=>showQueue(el));
       option('repeat',clock.loop?tr('Tắt lặp lại','Disable repeat'):tr('Lặp lại bài hát','Repeat track'),()=>$('#miniLoop').click());
       option('timer',sleepTimer?tr('Hủy hẹn giờ','Cancel sleep timer'):tr('Hẹn dừng sau 30 phút','Sleep in 30 minutes'),()=>{
@@ -5675,7 +5845,7 @@ function tailTransition(a,b,earliest){
     resumeAt=null;current=null;saveSession();musicAddress();drawTranslation(null);pruneCues();lines=[];line=-1;markTrack();
     document.documentElement.classList.remove('mf-lyrics-open');
   }
-  dialog.addEventListener('cancel',e=>{e.preventDefault();minimize()});
+  dialog.addEventListener('cancel',e=>{e.preventDefault();if(timing.hidden)minimize();else doneDelay.click()});
   $('#closeLyrics').onclick=minimize;
   root.host.closeLyrics=minimize;
   root.append(dialog);
@@ -5720,7 +5890,12 @@ function tailTransition(a,b,earliest){
   };
   const pop=node('section');pop.id='queueBox';pop.hidden=true;pop.setAttribute('aria-label','Hàng đợi');
   let anchor;
+  const widePlayer=matchMedia('(min-width:769px) and (min-height:491px)');
   function closeQueue(){
+    if(dialog.classList.contains('queue-split')){
+      dialog.classList.remove('queue-split');
+      if(!dialog.classList.contains('cover-only'))requestAnimationFrame(centerLine);
+    }
     pop.hidden=true;anchor?.setAttribute('aria-expanded','false');anchor=null;
   }
   function showQueue(btn){
@@ -5731,7 +5906,15 @@ function tailTransition(a,b,earliest){
     mixButton.setAttribute('aria-pressed',String(mixOn));
     mixButton.onclick=()=>{mixToggle();mixButton.setAttribute('aria-pressed',String(mixOn));updateMixInfo()};
     head.append(node('strong','',tr('Hàng đợi','Queue')),mixButton);
-    (dialog.open?dialog:root).append(pop);pop.replaceChildren(head);
+    const split=dialog.open&&mode==='song'&&widePlayer.matches&&!inCinema()&&!dialog.classList.contains('lyric-focus');
+    if(split){
+      dialog.classList.add('queue-split');
+      const dismiss=node('button','queue-back','×');
+      dismiss.setAttribute('aria-label',tr('Đóng hàng đợi','Close queue'));
+      dismiss.onclick=()=>{closeQueue();$('#fullQueue').focus({preventScroll:true})};
+      head.append(dismiss);
+    }
+    (split?$('#lyrics .stage'):dialog.open?dialog:root).append(pop);pop.replaceChildren(head);
     const list=node('div');
     if(!queue.length)list.textContent=tr('Hàng đợi trống','Queue is empty');
     for(const t of queue){
@@ -5744,6 +5927,16 @@ function tailTransition(a,b,earliest){
       contextSong(row,row,()=>t);list.append(row);
     }
     pop.append(mixInfo,list);pop.hidden=false;updateMixInfo();
+    if(split){
+      pop.style.left=pop.style.top='';
+      const active=list.querySelector('[aria-current=true]')||list.querySelector('button');
+      if(active){
+        list.scrollTop=Math.max(0,active.getBoundingClientRect().top-list.getBoundingClientRect().top-56);
+        if(!btn.matches(':focus-visible'))return;
+        active.focus({preventScroll:true});
+      }
+      return;
+    }
     const r=btn.getBoundingClientRect(),h=pop.offsetHeight,w=pop.offsetWidth;
     pop.style.left=Math.max(9,Math.min(r.right-w,innerWidth-w-10))+'px';
     pop.style.top=Math.max(8,Math.min(innerHeight-h-9,r.bottom+h+9<innerHeight?r.bottom+6:r.top-h-6))+'px';
@@ -5754,6 +5947,7 @@ function tailTransition(a,b,earliest){
     b.onclick=()=>showQueue(b);b.setAttribute('aria-expanded','false');
   }
   document.addEventListener('pointerdown',e=>{
+    if(dialog.classList.contains('queue-split')&&e.composedPath()[0]?.closest?.('#songPlay,#songSeek,#deskSound,#fullMic'))return;
     if(!e.composedPath().includes(pop)&&!e.composedPath().includes(anchor))closeQueue();
   },true);
   document.addEventListener('keydown',e=>{
@@ -5800,6 +5994,10 @@ function tailTransition(a,b,earliest){
     });
   }
   $('#fullMic').onclick=()=>{
+    if(dialog.classList.contains('queue-split')){
+      closeQueue();
+      if(!dialog.classList.contains('cover-only'))return;
+    }
     focusLyrics(false);hideSources();closeLanguages();
     toggleLyrics();
   };
@@ -5855,10 +6053,41 @@ function tailTransition(a,b,earliest){
     if(!dialog.open)return false;
     minimize();return true;
   };
+  // Keep horizontal artwork gestures independent of lyric scrolling and vertical dismissal.
+  let slide=null;
+  const quietMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  dialog.addEventListener('touchstart',e=>{
+    if(e.touches.length!==1||closingPlayer||mode!=='song'||!e.target.closest('#albumArt,#cinemaStage,.now-cover')||e.target.closest('button,.artist-link'))return;
+    const p=e.touches[0];
+    slide={x:p.clientX,y:p.clientY,track:current,el:inCinema()?cinemaStage:artwork};
+  },{passive:true});
+  function finishSlide(commit){
+    if(!slide)return;
+    const {el,dx=0,track}=slide;slide=null;
+    el.style.translate='';
+    const btn=$(dx<0?'#next':'#previous');
+    const change=commit&&track===current&&!btn.disabled&&Math.abs(dx)>Math.max(48,Math.min(88,innerWidth*.16));
+    if(change)btn.click();
+    if(!quietMotion.matches&&dx&&el.animate){
+      const start=change?-Math.sign(dx)*26:Math.tanh(dx/130)*52;
+      el.animate([{transform:'translateX('+start+'px)',opacity:change ? .64 : 1},{transform:'none',opacity:1}],{duration:320,easing:easeOut});
+    }
+  }
+  dialog.addEventListener('touchmove',e=>{
+    if(!slide)return;
+    const p=e.touches[0],dx=p.clientX-slide.x,dy=p.clientY-slide.y;
+    if(e.touches.length!==1||Math.abs(dy)>Math.max(10,Math.abs(dx)))return finishSlide(false);
+    if(Math.abs(dx)<9&&!slide.dx)return;
+    if(e.cancelable)e.preventDefault();
+    slide.dx=dx;drag=null;
+    if(!quietMotion.matches)slide.el.style.translate=Math.tanh(dx/130)*52+'px 0';
+  },{passive:false});
+  dialog.addEventListener('touchend',()=>finishSlide(true));
+  dialog.addEventListener('touchcancel',()=>finishSlide(false));
   let drag=null;
   dialog.addEventListener('touchstart',e=>{
     drag=null;
-    if(closingPlayer||e.touches.length!==1||e.target.closest('a,input,button,select,iframe,#lines,#songMenu,[role=menu],.artist-link,dialog dialog'))return;
+    if(closingPlayer||e.touches.length!==1||e.target.closest('a,input,button,select,iframe,#lines,#queueBox,#songMenu,[role=menu],.artist-link,dialog dialog'))return;
     const p=e.touches[0];
     if(p.clientY<110||dialog.classList.contains('cover-only'))drag={x:p.clientX,y:p.clientY};
   },{passive:true});
