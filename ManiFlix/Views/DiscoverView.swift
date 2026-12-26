@@ -414,7 +414,8 @@ struct DiscoverView: View {
 
     private var currentAmbientURL: URL? {
         let featured = Array(visibleHero.prefix(5))
-        return featured[safe: heroSelection]?.displayPosterURL ?? featured.first?.displayPosterURL
+        let movie = featured[safe: heroSelection] ?? featured.first
+        return movie?.displayThumbURL ?? movie?.displayPosterURL
     }
 
     private var heroPixelSize: CGFloat {
@@ -438,7 +439,13 @@ struct DiscoverView: View {
             ManiFlixTheme.background(scheme: colorScheme)
                 .ignoresSafeArea()
 
-            AmbientArtworkBackground(url: currentAmbientURL, height: 390)
+            ZStack {
+                AmbientArtworkBackground(url: currentAmbientURL, height: 390)
+                    .id(currentAmbientURL)
+                    .transition(.opacity)
+            }
+            .animation(.easeInOut(duration: 0.65), value: currentAmbientURL)
+            .allowsHitTesting(false)
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {
@@ -463,26 +470,15 @@ struct DiscoverView: View {
                         categoryChipsBar
 
                         if selectedCategory == .all {
-                            if shouldShowSeasonal {
-                                seasonalGreetingBanner
-                            }
-
                             if !visibleHero.isEmpty {
                                 let featured = Array(visibleHero.prefix(5))
                                 let bannerURLs = featured.compactMap { $0.displayThumbURL ?? $0.displayPosterURL }
                                 VStack(spacing: 10) {
                                     ZStack {
-                                        TabView(selection: $heroSelection) {
-                                            ForEach(Array(featured.enumerated()), id: \.element.id) { idx, movie in
-                                                heroCard(for: movie, slotIndex: idx)
-                                                    .tag(idx)
+                                        featuredBanner(featured)
+                                            .task(id: bannerURLs) {
+                                                await CachedPosterImage.preloadBanners(bannerURLs, maxPixelSize: heroPixelSize)
                                             }
-                                        }
-                                        .frame(height: heroTabHeight)
-                                        .tabViewStyle(.page(indexDisplayMode: .never))
-                                        .task(id: bannerURLs) {
-                                            await CachedPosterImage.preloadBanners(bannerURLs, maxPixelSize: heroPixelSize)
-                                        }
 
                                         if featured.count > 1 {
                                             HStack {
@@ -563,6 +559,10 @@ struct DiscoverView: View {
                                     .fill(ManiFlixTheme.cardFill(colorScheme))
                                     .frame(height: heroCardHeight)
                                     .padding(.horizontal, 16)
+                            }
+
+                            if shouldShowSeasonal {
+                                seasonalGreetingBanner
                             }
 
                             if !appState.visibleHistory.isEmpty {
@@ -743,6 +743,29 @@ struct DiscoverView: View {
                 }
             }
             .padding(.horizontal, 16)
+        }
+    }
+
+    private func featuredBanner(_ films: [MovieItem]) -> some View {
+        let index = min(heroSelection, films.count - 1)
+        let film = films[index]
+        return ZStack {
+            heroCard(for: film, slotIndex: index)
+                .id(film.slug)
+                .transition(.opacity)
+        }
+        .frame(height: heroTabHeight)
+        .animation(.easeInOut(duration: 0.38), value: film.slug)
+        .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { gesture in
+            let dx = gesture.translation.width
+            guard abs(dx) > 42, abs(dx) > 1.3 * abs(gesture.translation.height) else { return }
+            heroSelection = (index + (dx < 0 ? 1 : films.count - 1)) % films.count
+        })
+        .task(id: film.slug) {
+            guard films.count > 1 else { return }
+            do { try await Task.sleep(nanoseconds: 7_000_000_000) } catch { return }
+            guard !Task.isCancelled, heroSelection == index else { return }
+            heroSelection = (index + 1) % films.count
         }
     }
 

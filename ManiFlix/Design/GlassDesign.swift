@@ -585,6 +585,10 @@ struct CachedPosterImage: View {
                     _ = await ImageCacheStore.shared.loadOrFetch(
                         url: url, maxPixelSize: maxPixelSize, downsample: Self.downsample
                     )
+                    guard !Task.isCancelled else { return }
+                    _ = await ImageCacheStore.shared.loadOrFetch(
+                        url: url, maxPixelSize: 64, downsample: Self.downsample
+                    )
                 }
             }
         }

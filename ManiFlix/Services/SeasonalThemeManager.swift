@@ -258,7 +258,7 @@ final class SeasonalThemeManager: ObservableObject {
         req.timeoutInterval = 12
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("ManiFlix/3.6.5", forHTTPHeaderField: "User-Agent")
+        req.setValue("ManiFlix/3.6.6", forHTTPHeaderField: "User-Agent")
 
         do {
             let (data, response) = try await URLSession.shared.data(for: req)

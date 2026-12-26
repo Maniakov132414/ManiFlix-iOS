@@ -4719,7 +4719,8 @@ function chooseTransition(a,b,earliest=0){
       const ratio=y.beats/x.beats;
       if(![.5,1,2].includes(ratio))continue;
       const rate=ratio*x.bpm/y.bpm;
-      if(Math.abs(rate-1)>.075)continue;
+      // Match at native speed. Reject pairs that drift more than a short attack.
+      if(Math.abs(rate-1)*(x.end-x.at)>.085)continue;
       const delta=Math.abs(x.key.ring-y.key.ring);
       if(delta!==0&&(x.key.mode!==y.key.mode||Math.min(delta,12-delta)>1))continue;
       const chord=cosine(x.notes,y.notes),tone=cosine(x.bands,y.bands);
@@ -4729,7 +4730,7 @@ function chooseTransition(a,b,earliest=0){
         -Math.abs(1-rate)*4-Math.abs(Math.log(x.energy/y.energy))*.19
         -.54*x.mids*y.mids-.08*(tail+intro)+(x.beats===8?.26:x.beats===16?.12:0);
       if(score>1.18&&(!best||score>best.score))
-        best={score,start:x.at,end:x.end,cue:y.at,length,rate,outBpm:x.bpm,inBpm:y.bpm,beats:x.beats,depth:Math.min(22,13+9*Math.max(x.bands[0],y.bands[0]))};
+        best={score,start:x.at,end:x.end,cue:y.at,length,rate:1,outBpm:x.bpm,inBpm:y.bpm,beats:x.beats,depth:Math.min(22,13+9*Math.max(x.bands[0],y.bands[0]))};
     }
   }
   return best;
@@ -5027,7 +5028,7 @@ function tailTransition(a,b,earliest){
   function clearDeck(){
     const deck=standby;standby=null;
     if(!deck)return;
-    deck.job.abort();deck.audio.pause();releaseBlob(deck.audio);
+    deck.job.abort();deck.audio.pause();deck.audio.remove();releaseBlob(deck.audio);
     deck.audio.removeAttribute('src');deck.audio.load();freeGraph(deck.audio);
     if(deck.active){resetGraph(clock);hideMix()}
   }
@@ -5056,6 +5057,14 @@ function tailTransition(a,b,earliest){
   async function warm(t){
     const job=new AbortController(),audio=new Audio(),from=current;
     const deck=standby={t,job,audio,scanning:true};updateMixInfo();
+    // Keep the same connected element before, during and after the handoff.
+    audio.hidden=true;clock.after(audio);
+    // An exhausted outgoing decoder can stop emitting events. The incoming
+    // timeupdate remains available when animation frames are suspended.
+    audio.addEventListener('timeupdate',()=>{
+      if(standby!==deck||!deck.active||!deck.step||audio.paused)return;
+      cancelAnimationFrame(mixFrame);deck.step();
+    },{signal:job.signal});
     audio.preload=navigator.connection?.saveData?'metadata':'auto';
     audio.onerror=()=>{if(standby===deck)retryRange(audio,()=>standby===deck).catch(()=>{})};
     const rec=record(t),url='/api/music/audio?id='+encodeURIComponent(t.id);
@@ -5073,7 +5082,11 @@ function tailTransition(a,b,earliest){
     }
     // Start resolving both resources on queue change, even while paused.
     // Unknown-length entries can still buffer while their metadata is fetched.
-    void cuesForSong(t).catch(()=>{});
+    void cuesForSong(t).then(()=>{
+      if(standby===deck&&!deck.active&&deck.plan&&deck.plan.start-clock.currentTime>1.5){
+        alignVocals(deck,deck.plan);deck.cued=false;deck.aligned=false;
+      }
+    }).catch(()=>{});
     if(!t.duration||!from.duration){
       audio.src=url;
       await Promise.all([cueTasks.get(t.id)?.details,cueTasks.get(from.id)?.details]);
@@ -5146,20 +5159,39 @@ function tailTransition(a,b,earliest){
     const end=mediaLength(clock,current?.duration),nextLength=mediaLength(deck.audio,deck.t.duration);
     const left=end-clock.currentTime;
     if(!Number.isFinite(end)||!Number.isFinite(nextLength)||Math.min(end,nextLength)<15||left<1.6||left>30)return null;
-    const length=Math.min(7.5,end*.15,nextLength*.15,left-.35);
-    return {start:end-length,end,length,cue:0,rate:1,beats:4,depth:10,fade:true};
+    const tail=deck.analysis?.[0].trimEnd;
+    const finish=tail>clock.currentTime+1.5&&tail<=end?Math.max(tail,end-5):end-.12;
+    const length=Math.min(8,end*.15,nextLength*.15,finish-clock.currentTime-.2);
+    return alignVocals(deck,{start:finish-length,end:finish,length,cue:0,rate:1,beats:4,depth:7,fade:true});
+  }
+  function alignVocals(deck,plan){
+    const sheet=savedLRC.get(deck.t.id);
+    const first=!sheet?.untimed&&sheet?.rows?.find(row=>!row.instrumental&&!row.breath&&
+      row.parts?.some(part=>/[\p{L}\p{N}]/u.test(part.value||'')))?.start;
+    const length=mediaLength(deck.audio,deck.t.duration)||deck.t.duration;
+    if(!Number.isFinite(first)||first<0||first>Math.min(45,length*.35))return plan;
+    // Land just inside the first phrase. Never seek past a short vocal intro.
+    const cue=Math.max(0,first-Math.max(.4,plan.length-1.8));
+    if(plan.outBpm&&Math.abs(cue-plan.cue)<.35&&plan.cue<=first)return plan;
+    if(Math.abs(plan.cue-cue)>.15){
+      // A different entry no longer has the analysed beat or spectral alignment.
+      delete plan.outBpm;delete plan.inBpm;
+      Object.assign(plan,{cue,rate:1,fade:true,pivot:false,split:0,beats:4,depth:7});
+    }
+    return plan;
   }
   function planFrom(deck){
     if(deck.analysis){
       const [a,b]=deck.analysis,earliest=clock.currentTime+.42;
       const match=chooseTransition(a,b,earliest)||tailTransition(a,b,earliest);
-      if(match)return match;
+      if(match&&match.end>=a.trimEnd-1&&match.length>=3&&match.end<=a.duration)
+        return alignVocals(deck,match);
     }
     return safeBlend(deck);
   }
   function abandonMix(deck){
-    deck.priming=null;deck.step=null;deck.active=false;deck.plan=null;deck.cued=false;deck.aligned=false;hideMix();
-    deck.audio.pause();deck.audio.playbackRate=1;
+    deck.started=false;deck.priming=null;deck.step=null;deck.active=false;deck.plan=null;deck.cued=false;deck.aligned=false;hideMix();
+    deck.audio.pause();
     if(deck.audio.readyState&&deck.audio.currentTime>0)deck.audio.currentTime=0;
     resetGraph(deck.audio);resetGraph(clock);updateMixInfo();
   }
@@ -5168,6 +5200,7 @@ function tailTransition(a,b,earliest){
     const now=audioContext.currentTime;
     const elapsed=clock.currentTime-p.start;
     const start=now-elapsed;
+    p.anchor=start;
     const first=Math.max(0,elapsed/p.length);
     const params=[outgoing.eq.gain,incoming.eq.gain,outgoing.gain.gain,incoming.gain.gain];
     for(const param of params)param.cancelScheduledValues(now);
@@ -5218,58 +5251,40 @@ function tailTransition(a,b,earliest){
   }
   function startMix(deck){
     const a=deck.audio,p=deck.plan;
-    if(audioContext?.state!=='running'||clock.playbackRate!==1||
-        (!('preservesPitch' in a)&&!('webkitPreservesPitch' in a)&&p.rate!==1)){
-      deck.reason=tr('Trình duyệt chưa sẵn sàng phối','Audio engine unavailable');deck.failed=true;abandonMix(deck);return;
+    if(audioContext?.state!=='running'||clock.playbackRate!==1){
+      deck.failed=true;abandonMix(deck);return;
     }
     try{
       const incoming=mixGraph(a),outgoing=mixGraph(clock);
-      incoming.gain.gain.value=0;incoming.eq.gain.value=-24;
-      if('preservesPitch' in a)a.preservesPitch=true;else a.webkitPreservesPitch=true;
-      a.playbackRate=p.rate;a.muted=clock.muted;a.volume=clock.volume;
+      incoming.gain.gain.value=0;incoming.eq.gain.value=-(p.depth||8);
+      a.muted=clock.muted;a.volume=clock.volume;
       deck.active=true;deck.step=null;
       a.play().then(()=>{
         if(standby!==deck||!deck.active)return;
         if(deck.plan!==p)return;
-        if(clock.paused){abandonMix(deck);return}
-        if(clock.currentTime-p.start>.32){
-          const remaining=p.end-clock.currentTime;
-          if(remaining<1){abandonMix(deck);return}
-          p.start=clock.currentTime;p.length=remaining;p.cue=a.currentTime;
-        }
-        let lastCorrection=-1,visible=false,scheduled=null;
-        const initial=a.currentTime;
+        let scheduled=null,initial=a.currentTime;
         function step(){
-          if(standby!==deck||!deck.active)return;
-          if(a.paused||a.error||clock.seeking||clock.paused&&!clock.ended){abandonMix(deck);return}
+          if(standby!==deck||!deck.active||deck.plan!==p)return;
+          if(clock.ended){advance();return}
+          if(clock.seeking||clock.paused)return;
+          if(a.paused||a.error){deck.failed=true;abandonMix(deck);return}
           if(!scheduled){
-            // WebKit may resolve play() well before the decoder clock moves.
-            // For spectral joins, anchor on actual audio and keep the analysed end.
-            scheduled=p;
-            if(!p.beats&&!document.hidden){
-              if(p.end-clock.currentTime<.85){abandonMix(deck);return}
-              if(a.seeking||a.currentTime<=initial+.012){
-                scheduled=null;
-                mixFrame=requestAnimationFrame(step);return;
-              }
-              const start=clock.currentTime-(a.currentTime-p.cue)/p.rate;
-              scheduled={...p,start,length:p.end-start};
+            // A resolved play() is not evidence that WebKit has emitted a sample.
+            if(a.seeking||a.readyState<2||a.currentTime<=initial+.012){
+              mixFrame=requestAnimationFrame(step);return;
             }
+            const start=clock.currentTime-Math.max(0,a.currentTime-p.cue);
+            const length=p.end-start;
+            if(length<.25){advance();return}
+            scheduled={...p,start,length};
+            deck.started=true;
             scheduleBlend(outgoing,incoming,scheduled);
+            showMix(deck);
           }
-          const elapsed=clock.currentTime-scheduled.start;
-          if(!visible&&elapsed>=0){showMix(deck);visible=true}
-          const progress=Math.min(1,Math.max(0,elapsed/scheduled.length));
-          const error=p.cue+elapsed*p.rate-a.currentTime;
-          if(progress<.97&&(Math.abs(error)>.65||clock.readyState<3)){abandonMix(deck);return}
-          if(progress>=1){advance();return}
-          if(p.beats&&elapsed-lastCorrection>.12&&('preservesPitch' in a||'webkitPreservesPitch' in a)){
-            lastCorrection=elapsed;
-            // Gentle drift compensation, with no pitch wobble from clock jitter.
-            const target=p.rate+Math.max(-.018,Math.min(.018,error*.55));
-            const rate=a.playbackRate+(target-a.playbackRate)*.4;
-            if(Math.abs(a.playbackRate-rate)>.004)a.playbackRate=rate;
-          }
+          // Do not reset a moving decoder for a late timeupdate or a buffering tail.
+          // Web Audio automation runs independently of the animation frame rate.
+          const progress=Math.max(0,(audioContext.currentTime-scheduled.anchor)/scheduled.length);
+          if(progress>=1||clock.currentTime>=scheduled.end){advance();return}
           const blend=progress*progress*(3-2*progress);
           if(deck.scene)deck.scene.style.opacity=blend.toFixed(4);
           if(deck.nextArt)deck.nextArt.style.opacity=blend.toFixed(4);
@@ -5296,10 +5311,16 @@ function tailTransition(a,b,earliest){
       cancelAnimationFrame(mixFrame);deck.step();
       if(standby!==deck||!deck.active)return;
     }
-    if(deck.active&&deck.step&&clock.currentTime>=deck.plan.end&&!a.paused){advance();return}
-    if(deck.active&&document.hidden&&a.readyState<2&&clock.currentTime>deck.plan.start+.4){abandonMix(deck);return}
+    if(deck.started&&clock.currentTime>=deck.plan.end&&!a.paused){advance();return}
+    if(deck.active&&a.readyState<2&&clock.currentTime>deck.plan.start+.65){
+      deck.failed=true;abandonMix(deck);return;
+    }
     if(!deck.plan&&deck.originalPlan&&clock.currentTime<deck.originalPlan.start-.6&&!deck.failed)deck.plan=deck.originalPlan;
-    if(!mixOn||deck.failed||a.error||!a.readyState||deck.active||navigator.connection?.saveData)return;
+    if(!mixOn||deck.failed||a.error||deck.active||navigator.connection?.saveData)return;
+    if(!a.readyState){
+      if(left<=20&&left>2&&a.hasAttribute('src')&&!deck.primed)primeMix(deck,deck);
+      return;
+    }
     if(deck.plan&&!deck.plan.fade&&(Math.abs(deck.duration-mediaLength(a,deck.duration))>.45||
        (deck.analysis&&Math.abs(deck.analysis[0].duration-mediaLength(clock,deck.analysis[0].duration))>.45))){
       deck.analysis=null;deck.originalPlan=null;deck.plan=null;deck.cued=false;
@@ -5318,7 +5339,7 @@ function tailTransition(a,b,earliest){
     if(until<-.25){
       // Background timeupdate can skip the whole preroll. Keep the intro intact.
       deck.plan=safeBlend(deck);deck.cued=false;deck.aligned=false;
-      if(deck.plan){a.currentTime=0;updateMixInfo()}
+      if(deck.plan)updateMixInfo()
       return;
     }
     if(until<8&&!deck.cued){
@@ -5337,16 +5358,6 @@ function tailTransition(a,b,earliest){
       startMix(deck);
     }
   }
-  function settleRate(a){
-    if(a.playbackRate===1)return;
-    const start=a.currentTime,rate=a.playbackRate;
-    const update=()=>{
-      if(clock!==a||a.paused||a.seeking||a.currentTime-start>=2){a.playbackRate=1;return}
-      a.playbackRate=rate+(1-rate)*Math.max(0,(a.currentTime-start)/2);
-      setTimeout(update,80);
-    };
-    update();
-  }
   function advance(){
     const t=nextSong();
     if(!t||mode!=='song')return;
@@ -5354,24 +5365,26 @@ function tailTransition(a,b,earliest){
     if(deck?.t!==t||deck.audio.readyState<2||deck.audio.error){showSong(t);return}
     const old=clock,ready=deck.audio;
     standby=null;
-    if(deck.active&&!deck.step){deck.active=false;resetGraph(ready);hideMix()}
+
     if(!deck.active&&ready.currentTime>0)ready.currentTime=0;
     if(deck.active||deck.priming)resetGraph(ready);
     if(deck.active)hideMix(true);
     ready.volume=old.volume;ready.muted=old.muted;
     cancelAnimationFrame(spectrumFrame);spectrumFrame=0;
-    old.pause();old.id='';ready.id='songAudio';ready.hidden=true;old.replaceWith(ready);
+    old.pause();old.id='';ready.id='songAudio';ready.hidden=true;old.remove();
     old.removeAttribute('src');old.load();releaseBlob(old);freeGraph(old);
     retriedAudio=0;clock=ready;wireAudio(clock);wireDeck(clock);
     if((clarity||spatial)&&audioContext)try{mixGraph(clock)}catch{}
-    if(deck.active)settleRate(ready);
+    deck.job.abort();
     ++epoch;pending?.abort();lyricJob?.abort();lastLookup='';
     hideSources();stopArtwork();cuesFor=null;positions.song=positions.mv=0;checkpoint={seconds:0,play:true};
     resumeAt=null;current=t;musicAddress();recent=[t,...recent.filter(x=>x.id!==t.id)].slice(0,80);
     updateButtons();markTrack();shortcuts();hideMenu();closeQueue();heart($('#songHeart'),t);
     if(!mini.hidden)miniMode(true);
     if(view==='recent')draw(recent);
-    live=false;seeking=false;toggle.disabled=false;loadLines();markMode('song');refreshMV();
+    live=canHear();seeking=false;toggle.disabled=false;markMode('song');
+    if(!savedLRC.has(t.id))loadLines();
+    refreshMV();saveSession();
     reflectVolume();updateBuffer();displayClock();
     if(deck.active){
       for(const el of [$('#nowTitle'),$('#nowSinger'),$('#miniOpen strong'),$('#miniOpen small')]){
@@ -5410,6 +5423,8 @@ function tailTransition(a,b,earliest){
     };
     a.onpause=()=>{
       if(a!==clock||a.ended||!standby?.active)return;
+      // Safari may fire pause before ended. Never rewind the incoming vocals here.
+      if(mediaLength(a,current?.duration)-a.currentTime<.15){advance();return}
       const deck=standby;
       abandonMix(deck);
       deck.plan=planFrom(deck);updateMixInfo();
