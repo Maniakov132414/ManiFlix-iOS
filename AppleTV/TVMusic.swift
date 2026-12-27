@@ -952,7 +952,7 @@ struct TVMusic: View {
                         if direction == .right { topAction = "cinema" }
                     }
                     Spacer()
-                    Button { wake(); cinema = true } label:{ Image(systemName:"arrow.up.left.and.arrow.down.right") }
+                    Button { wake(); cinemaLyrics = showLyrics; cinema = true } label:{ Image(systemName:"arrow.up.left.and.arrow.down.right") }
                         .accessibilityIdentifier("cinema-mode").accessibilityLabel("Chế độ điện ảnh")
                         .focused($topAction, equals: "cinema")
                         .onMoveCommand { direction in

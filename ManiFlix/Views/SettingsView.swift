@@ -86,6 +86,14 @@ struct SettingsView: View {
                 }
             }
 
+            if appState.secretMode {
+                Section {
+                    NavigationLink(destination: SecretCatalogView()) {
+                        Label(prefs.tr("Bí mật", "Private"), systemImage: "lock")
+                    }
+                }
+            }
+
             if appState.isAdmin {
                 Section("Quản trị") {
                     NavigationLink {

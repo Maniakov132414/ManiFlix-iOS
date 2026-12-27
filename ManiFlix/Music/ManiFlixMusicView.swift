@@ -5,8 +5,12 @@ import AVFoundation
 #endif
 
 #if os(iOS)
+extension Notification.Name {
+    static let focusMusicSearch = Notification.Name("ManiFlix.focusMusicSearch")
+}
+
 struct ManiFlixMusicView: View {
-    @Environment(\.dismiss) private var dismiss
+    let onCancel: () -> Void
     @State private var expanded = false
     @State private var waiting = AppState.shared.activeEngine != nil
     @ObservedObject private var prefs = AppPreferences.shared
@@ -41,19 +45,10 @@ struct ManiFlixMusicView: View {
         .background(musicBackground.ignoresSafeArea())
         .navigationBarBackButtonHidden(phone)
         .navigationBarHidden(phone)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 18, coordinateSpace: .global)
-                .onEnded { drag in
-                    guard phone, !expanded, !waiting, drag.startLocation.x <= 24,
-                          drag.translation.width > 80,
-                          drag.translation.width > abs(drag.translation.height) * 2 else { return }
-                    dismiss()
-                }
-        )
         .alert(prefs.tr("Dừng phim để nghe nhạc?", "Stop the movie to play music?"),
                isPresented: $waiting) {
             Button(prefs.tr("Nghe nhạc", "Play music")) { AppState.shared.stopPlaybackCompletely() }
-            Button(prefs.tr("Hủy", "Cancel"), role: .cancel) { dismiss() }
+            Button(prefs.tr("Hủy", "Cancel"), role: .cancel) { onCancel() }
         }
     }
 }
@@ -64,6 +59,10 @@ final class MusicNavigation: NSObject, WKNavigationDelegate, WKScriptMessageHand
     #if os(iOS)
     let backgroundPlayer = MusicBackgroundPlayer()
     private weak var musicWeb: WKWebView?
+    @objc private func focusSearch() {
+        guard let web = musicWeb, web.window != nil else { return }
+        web.evaluateJavaScript("document.getElementById('mfMusicRoot')?.focusMusicSearch?.()")
+    }
     @objc private func resignMusic() {
         if let web = musicWeb { backgroundPlayer.setActive(false, web: web) }
     }
@@ -103,6 +102,7 @@ final class MusicNavigation: NSObject, WKNavigationDelegate, WKScriptMessageHand
         web.navigationDelegate = self
         #if os(iOS)
         musicWeb = web
+        NotificationCenter.default.addObserver(self, selector: #selector(focusSearch), name: .focusMusicSearch, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(resignMusic), name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(resumeMusic), name: UIApplication.didBecomeActiveNotification, object: nil)
         web.isOpaque = false

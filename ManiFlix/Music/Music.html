@@ -99,6 +99,8 @@ header{flex-wrap:wrap;gap:14px}form{order:3;flex-basis:100%;max-width:none}
 .page{background:transparent;padding:0;min-height:62vh}
 main,footer,.dock{max-width:1280px}
 header{padding:0 0 18px;gap:12px;max-width:none}
+.page>header:not(.music-top){position:sticky;top:var(--music-top-offset,0px);z-index:9;padding:10px 0;background:var(--mf-bg,#0b0b10);margin-bottom:8px}
+@media(max-width:768px){.page>header:not(.music-top) h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.page>header input{font-size:16px}}
 header h2{font-family:'Fraunces',Georgia,serif;font-weight:700;letter-spacing:-.02em;font-size:clamp(22px,2.7vw,32px)}
 form{border:1px solid var(--edge);background:var(--glass);border-radius:14px}
 nav{gap:8px;border-bottom:0;padding:2px 0;margin-bottom:20px}
@@ -2273,10 +2275,21 @@ function startManiFlixMusic(root) {
     }finally{clearTimeout(timer)}
   }
   all('nav button').forEach(b=>b.onclick=()=>{$('#query').value='';select(b.id)});
+  root.host.focusMusicSearch=()=>{
+    if(dialog.open)return;
+    if(!artistPage.hidden){
+      closeArtist(false);
+      if(webArtist())history.replaceState({view:'music'},'','/Music');
+    }
+    const input=$('#query');
+    input.focus({preventScroll:true});input.select();
+  };
   $('form').onsubmit=e=>{
     e.preventDefault();const q=$('#query').value.trim(), id=youtubeId(q);
     if(id){$('#query').value='';showMV(null,id);return}
     if(/^https?:\/\//i.test(q)){inform(tr('Dán liên kết video YouTube hoặc tìm bằng tên bài hát.','Paste a YouTube video link or search by song.'));return}
+    $('#query').blur();
+    window.scrollTo({top:0,behavior:reduceSeekMotion.matches?'instant':'smooth'});
     select(q?'search':'charts',q.slice(0,100));
   };
   function getCues(){
@@ -2852,7 +2865,7 @@ function startManiFlixMusic(root) {
     hideMenu();hideSources();focusLyrics(false);
     closeLanguages();
     if(on)coverBeforeCinema=dialog.classList.contains('cover-only');
-    dialog.classList.toggle('cover-only',on||coverBeforeCinema||$('#fullMic').disabled);
+    dialog.classList.toggle('cover-only',coverBeforeCinema||$('#fullMic').disabled);
     dialog.classList.toggle('cinema',on);
     cinemaBtn.setAttribute('aria-pressed',String(on));
     cinemaBtn.title=on?tr('Thoát chế độ điện ảnh','Exit Cinema Mode'):tr('Chế độ điện ảnh','Cinema Mode');
@@ -4014,10 +4027,7 @@ function startManiFlixMusic(root) {
     if(!el||!block.clientHeight)return;
     anchoredLine=el;anchorY=lineY(el);anchorHeight=el.clientHeight;
     const target=anchorY-(block.clientHeight-anchorHeight)*.43;
-    if(Math.abs(target-block.scrollTop)>block.clientHeight*1.5){
-      stopScroll();block.scrollTop=Math.max(0,target);
-      scrollTarget=target;
-    }else glide(target);
+    glide(target);
   }
   function reflowLyrics(){
     if(!dialog.open||dialog.classList.contains('cover-only')||!block.clientHeight)return;
@@ -4634,17 +4644,25 @@ async function lookupAlternateLyrics(song, duration, signal, publicContact = '')
   function stopScroll(){cancelAnimationFrame(scrollFrame);scrollFrame=0}
   function glide(top){
     scrollTarget=top;
+    if(reduceSeekMotion.matches){
+      stopScroll();block.scrollTop=Math.max(0,top);return;
+    }
     if(scrollFrame)return;
-    let last=performance.now();
+    const pages=Math.abs(top-block.scrollTop)/Math.max(1,block.clientHeight);
+    const duration=390+Math.min(480,180*Math.log1p(pages));
+    let last=performance.now(),elapsed=0;
     function move(now){
       scrollFrame=0;
       if(!dialog.open||dialog.classList.contains('cover-only')||Date.now()<userScrollUntil)return;
       const dt=Math.min(48,Math.max(1,now-last));last=now;
       const dest=Math.max(0,Math.min(scrollTarget,block.scrollHeight-block.clientHeight));
       const delta=dest-block.scrollTop;
-      if(Math.abs(delta)<1.1){block.scrollTop=dest;return}
-      const step=delta*(1-Math.exp(-dt/155));
-      block.scrollTop+=Math.abs(step)<1?Math.sign(delta):step;
+      if(Math.abs(delta)<1.1||elapsed+dt>=duration){block.scrollTop=dest;return}
+      // Smoothstep on the remaining distance keeps a reflow from restarting the scroll.
+      const ease=x=>x*x*(3-2*x);
+      const before=ease(elapsed/duration);
+      elapsed+=dt;
+      block.scrollTop+=delta*(ease(elapsed/duration)-before)/(1-before);
       scrollFrame=requestAnimationFrame(move);
     }
     scrollFrame=requestAnimationFrame(move);
@@ -4907,7 +4925,7 @@ async function lookupAlternateLyrics(song, duration, signal, publicContact = '')
         if(!opening||!dialog.open)return;
         syncLine();
         if(block.children[line]&&block.clientHeight&&Date.now()>=userScrollUntil){
-          centerLine();stopScroll();block.scrollTop=Math.max(0,scrollTarget);
+          centerLine();
         }
       });
     };
@@ -5471,6 +5489,9 @@ function tailTransition(a,b,earliest){
   async function warm(t){
     const job=new AbortController(),audio=new Audio(),from=current;
     const deck=standby={t,job,audio,scanning:true};updateMixInfo();
+    // React as soon as the next decoder becomes ready, even without a rendering loop.
+    const onReady=()=>{if(standby===deck&&!deck.active&&mixOn)mixTick()};
+    for(const ev of ['loadedmetadata','canplay'])audio.addEventListener(ev,onReady,{signal:job.signal});
     // Keep the same connected element before, during and after the handoff.
     audio.hidden=true;clock.after(audio);
     // An exhausted outgoing decoder can stop emitting events. The incoming
@@ -5760,9 +5781,13 @@ function tailTransition(a,b,earliest){
     const deck=standby,a=deck.audio;
     const left=mediaLength(clock,current.duration)-clock.currentTime;
     if(mixOn&&!deck.active&&left<=30&&left>0&&!navigator.connection?.saveData){
+      if(!audioContext)unlockMix();
       if(!a.hasAttribute('src')){a.preload='auto';a.src='/api/music/audio?id='+encodeURIComponent(deck.t.id)}
-      if(audioContext?.state==='suspended'&&!deck.resuming){
-        deck.resuming=true;audioContext.resume().catch(()=>{}).finally(()=>deck.resuming=false);
+      if(audioContext&&audioContext.state!=='running'&&!deck.resuming&&Date.now()>=(deck.resumeAfter||0)){
+        deck.resumeAfter=Date.now()+1500;
+        deck.resuming=true;audioContext.resume().then(()=>{
+          if(standby===deck&&audioContext?.state==='running')mixTick();
+        }).catch(()=>{}).finally(()=>deck.resuming=false);
       }
     }
     if(deck.active&&document.hidden&&deck.step){
@@ -5773,6 +5798,7 @@ function tailTransition(a,b,earliest){
     if(deck.active&&a.readyState<2&&clock.currentTime>deck.plan.start+.65){
       deck.failed=true;abandonMix(deck);return;
     }
+    if(audioContext&&audioContext.state!=='running')return;
     if(!deck.plan&&deck.originalPlan&&clock.currentTime<deck.originalPlan.start-.6&&!deck.failed)deck.plan=deck.originalPlan;
     if(!mixOn||deck.failed||a.error||deck.active||navigator.connection?.saveData)return;
     if(!a.readyState){
@@ -5788,17 +5814,22 @@ function tailTransition(a,b,earliest){
       if(!deck.plan)return;
       updateMixInfo();
     }
-    const p=deck.plan,until=p.start-clock.currentTime;
+    let p=deck.plan,until=p.start-clock.currentTime;
     if(typeof primeMix==='function'&&until<=20&&until>8.5&&!deck.cued)primeMix(deck,p);
     if(deck.priming){
       if(until>1.25)return;
       deck.priming=null;a.pause();a.muted=clock.muted;resetGraph(a);
     }
     if(until<-.25){
-      // Background timeupdate can skip the whole preroll. Keep the intro intact.
-      deck.plan=safeBlend(deck);deck.cued=false;deck.aligned=false;
-      if(deck.plan)updateMixInfo()
-      return;
+      // A throttled timeupdate can miss the entire preroll. Start in this tick:
+      // re-arming a short fade for a future tick can miss every single deadline.
+      const end=p.end-clock.currentTime>.8?p.end:mediaLength(clock,current.duration)-.06;
+      const length=Math.min(5,end-clock.currentTime);
+      if(length<.35)return;
+      p=deck.plan={start:clock.currentTime,end:clock.currentTime+length,length,
+        cue:0,rate:1,beats:4,depth:5,fade:true,intro:true};
+      until=0;deck.cued=false;deck.aligned=false;deck.lead=0;
+      updateMixInfo();
     }
     if(until<8&&!deck.cued){
       deck.cued=true;a.preload='auto';

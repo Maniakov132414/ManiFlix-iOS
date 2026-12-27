@@ -204,6 +204,23 @@ struct RootTabScaffold: View {
     @ObservedObject private var appState = AppState.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var activeTab = "home"
+    @State private var previousTab = "home"
+    private var tabSelection: Binding<String> {
+        Binding(get: { activeTab }, set: { next in
+            if activeTab == "music" && next == "search" {
+                NotificationCenter.default.post(name: .focusMusicSearch, object: nil)
+                return
+            }
+            if next == "music" && activeTab != next { previousTab = activeTab }
+            activeTab = next
+        })
+    }
+
+    private var musicTab: some View {
+        navWrapper { ManiFlixMusicView(onCancel: { activeTab = previousTab }) }
+    }
+
     @State private var noticeDragOffsetY: CGFloat = 0
 
     var body: some View {
@@ -219,27 +236,30 @@ struct RootTabScaffold: View {
             Group {
                 #if compiler(>=6.2)
                 if #available(iOS 26.0, *), prefs.glassStyle.shouldUseLiquidGlass {
-                    TabView {
-                        Tab("Trang chủ", systemImage: "play.square.stack") {
+                    TabView(selection: tabSelection) {
+                        Tab("Trang chủ", systemImage: "play.square.stack", value: "home") {
                             navWrapper { DiscoverView() }
                         }
-                        Tab("Tủ phim", systemImage: "bookmark") {
+                        Tab("Nhạc", systemImage: "music.note", value: "music") {
+                            musicTab
+                        }
+                        Tab("Tủ phim", systemImage: "bookmark", value: "library") {
                             navWrapper { LibraryView() }
                         }
-                        if appState.secretMode {
-                            Tab("Bí mật", systemImage: "lock") {
+                        if appState.secretMode && horizontalSizeClass == .regular {
+                            Tab("Bí mật", systemImage: "lock", value: "secret") {
                                 navWrapper { SecretCatalogView() }
                             }
                         }
-                        if appState.isAdmin {
-                            Tab("Admin", systemImage: "shield.lefthalf.filled") {
+                        if appState.isAdmin && horizontalSizeClass == .regular {
+                            Tab("Admin", systemImage: "shield.lefthalf.filled", value: "admin") {
                                 navWrapper { AdminPanelView() }
                             }
                         }
-                        Tab("Cài đặt", systemImage: "gearshape") {
+                        Tab("Cài đặt", systemImage: "gearshape", value: "settings") {
                             navWrapper { SettingsView() }
                         }
-                        Tab("Tìm kiếm", systemImage: "magnifyingglass", role: .search) {
+                        Tab(activeTab == "music" ? "Tìm nhạc" : "Tìm kiếm", systemImage: "magnifyingglass", value: "search", role: .search) {
                             navWrapper { CatalogSearchView() }
                         }
                     }
@@ -350,28 +370,32 @@ struct RootTabScaffold: View {
     }
 
     private var legacyTabScaffold: some View {
-        TabView {
+        TabView(selection: tabSelection) {
             navWrapper { DiscoverView() }
-                .tabItem { Label("Trang chủ", systemImage: "play.square.stack") }
+                .tabItem { Label("Trang chủ", systemImage: "play.square.stack") }.tag("home")
+
+            musicTab
+                .tabItem { Label("Nhạc", systemImage: "music.note") }
+                .tag("music")
 
             navWrapper { CatalogSearchView() }
-                .tabItem { Label("Tìm kiếm", systemImage: "magnifyingglass") }
+                .tabItem { Label(activeTab == "music" ? "Tìm nhạc" : "Tìm kiếm", systemImage: "magnifyingglass") }.tag("search")
 
             navWrapper { LibraryView() }
-                .tabItem { Label("Tủ phim", systemImage: "bookmark") }
+                .tabItem { Label("Tủ phim", systemImage: "bookmark") }.tag("library")
 
-            if appState.secretMode {
+            if appState.secretMode && horizontalSizeClass == .regular {
                 navWrapper { SecretCatalogView() }
-                    .tabItem { Label("Bí mật", systemImage: "lock") }
+                    .tabItem { Label("Bí mật", systemImage: "lock") }.tag("secret")
             }
 
-            if appState.isAdmin {
+            if appState.isAdmin && horizontalSizeClass == .regular {
                 navWrapper { AdminPanelView() }
-                    .tabItem { Label("Admin", systemImage: "shield.lefthalf.filled") }
+                    .tabItem { Label("Admin", systemImage: "shield.lefthalf.filled") }.tag("admin")
             }
 
             navWrapper { SettingsView() }
-                .tabItem { Label("Cài đặt", systemImage: "gearshape") }
+                .tabItem { Label("Cài đặt", systemImage: "gearshape") }.tag("settings")
         }
     }
 
