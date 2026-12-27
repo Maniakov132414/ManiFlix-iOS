@@ -4,6 +4,7 @@ import AVKit
 struct TVLoop: UIViewRepresentable {
     let id: String
     let wide: Bool
+    var onPortrait: ((CGFloat) -> Void)? = nil
     final class Surface: UIView {
         override class var layerClass: AnyClass { AVPlayerLayer.self }
         var video: AVPlayerLayer { layer as! AVPlayerLayer }
@@ -20,7 +21,7 @@ struct TVLoop: UIViewRepresentable {
             queue = nil
             identity = ""
         }
-        func show(_ id: String, wide: Bool) {
+        func show(_ id: String, wide: Bool, onPortrait: ((CGFloat) -> Void)?) {
             guard identity != id, Int64(id) != nil else { return }
             clear()
             identity = id
@@ -42,11 +43,12 @@ struct TVLoop: UIViewRepresentable {
                           let size = try? await track.load(.naturalSize), let self,
                           !Task.isCancelled, self.identity == id else { continue }
                     let portrait = file.host == "phim.maniakov.bond"
-                    if portrait && (size.width >= size.height || d.seconds > 30) { continue }
+                    if portrait && (size.width <= 0 || size.width >= size.height || d.seconds > 30) { continue }
                     let queue = AVQueuePlayer()
                     queue.isMuted = true
                     queue.allowsExternalPlayback = false
-                    self.video.videoGravity = wide && portrait ? .resizeAspect : .resizeAspectFill
+                    self.video.videoGravity = portrait ? .resizeAspect : .resizeAspectFill
+                    if portrait { onPortrait?(size.width / size.height) }
                     self.queue = queue
                     self.looper = AVPlayerLooper(player: queue, templateItem: AVPlayerItem(asset: asset))
                     self.video.player = queue
@@ -57,6 +59,6 @@ struct TVLoop: UIViewRepresentable {
         }
     }
     func makeUIView(context: Context) -> Surface { Surface() }
-    func updateUIView(_ uiView: Surface, context: Context) { uiView.show(id,wide:wide) }
+    func updateUIView(_ uiView: Surface, context: Context) { uiView.show(id,wide:wide,onPortrait:onPortrait) }
     static func dismantleUIView(_ uiView: Surface, coordinator: ()) { uiView.clear() }
 }

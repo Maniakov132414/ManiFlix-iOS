@@ -124,6 +124,12 @@ final class SeasonalThemeManager: ObservableObject {
     private var lastSyncAt: Date?
     private let throttleInterval: TimeInterval = 15 * 60
     private var isSyncing: Bool = false
+    private var changingIcon = false
+    private var vietnamCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? .current
+        return calendar
+    }
 
     private init() {}
 
@@ -238,7 +244,8 @@ final class SeasonalThemeManager: ObservableObject {
 
     func syncIfNeeded(force: Bool = false) async {
         if isSyncing { return }
-        if !force, let last = lastSyncAt, Date().timeIntervalSince(last) < throttleInterval {
+        if !force, let last = lastSyncAt, vietnamCalendar.isDateInToday(last),
+           Date().timeIntervalSince(last) < throttleInterval {
             applyAlternateIconIfAllowed()
             return
         }
@@ -258,7 +265,7 @@ final class SeasonalThemeManager: ObservableObject {
         req.timeoutInterval = 12
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("ManiFlix/3.6.8", forHTTPHeaderField: "User-Agent")
+        req.setValue("ManiFlix/3.6.9", forHTTPHeaderField: "User-Agent")
 
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
@@ -270,6 +277,7 @@ final class SeasonalThemeManager: ObservableObject {
                 return
             }
 
+            guard decoded.effectiveIconPack != nil || decoded.activeSeason != nil else { return }
             lastSyncAt = Date()
             activeSeason = (decoded.activeSeason ?? "none").trimmingCharacters(in: .whitespacesAndNewlines)
             effectiveIconPack = (decoded.effectiveIconPack ?? "default").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -286,24 +294,31 @@ final class SeasonalThemeManager: ObservableObject {
         }
     }
 
-    func applyAlternateIconIfAllowed() {
-        let prefs = AppPreferences.shared
-        guard prefs.autoSeasonalIconEnabled else { return }
-        guard UIApplication.shared.supportsAlternateIcons else { return }
-
+    func applyAlternateIconIfAllowed(retry: Bool = true) {
+        let app = UIApplication.shared
+        guard app.applicationState == .active, app.supportsAlternateIcons, !changingIcon else { return }
+        let auto = AppPreferences.shared.autoSeasonalIconEnabled
+        guard !auto || lastSyncAt != nil else { return }
         let pack = effectiveIconPack.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let targetName: String? = Self.validEventPacks.contains(pack) ? "AppIcon-\(pack)" : nil
-
-        if UIApplication.shared.alternateIconName != targetName {
-            UIApplication.shared.setAlternateIconName(targetName) { _ in }
+        let targetName: String? = auto && Self.validEventPacks.contains(pack) ? "AppIcon-\(pack)" : nil
+        guard app.alternateIconName != targetName else { return }
+        changingIcon = true
+        app.setAlternateIconName(targetName) { [weak self] error in
+            Task { @MainActor in
+                guard let self else { return }
+                self.changingIcon = false
+                if let error {
+                    NSLog("ManiFlix icon change failed: %@", error.localizedDescription)
+                    guard retry else { return }
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                }
+                if retry { self.applyAlternateIconIfAllowed(retry: false) }
+            }
         }
     }
 
     func resetToDefaultIconIfNeeded() {
-        guard UIApplication.shared.supportsAlternateIcons else { return }
-        if UIApplication.shared.alternateIconName != nil {
-            UIApplication.shared.setAlternateIconName(nil) { _ in }
-        }
+        applyAlternateIconIfAllowed()
     }
 
     private func resolveIconURL(_ raw: String, base: String) -> URL? {

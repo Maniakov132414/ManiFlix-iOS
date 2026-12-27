@@ -64,11 +64,24 @@ struct ManiFlixApp: App {
                     async let remindersTask: Void = UpcomingReminderManager.shared.checkRemindersIfNeeded()
                     _ = await (sessionTask, noticeTask, updateTask, seasonalTask, remindersTask)
                 }
+                .task(id: scenePhase) {
+                    guard scenePhase == .active else { return }
+                    await SeasonalThemeManager.shared.syncIfNeeded()
+                    // Follow the server's Vietnam date while the app stays open.
+                    var calendar = Calendar(identifier: .gregorian)
+                    calendar.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh") ?? .current
+                    while !Task.isCancelled {
+                        guard let midnight = calendar.dateInterval(of: .day, for: Date())?.end else { return }
+                        let delay = max(1, midnight.timeIntervalSinceNow + 1)
+                        do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+                        catch { return }
+                        await SeasonalThemeManager.shared.syncIfNeeded(force: true)
+                    }
+                }
                 .onChange(of: scenePhase) { phase in
                     if phase == .active {
                         Task {
                             await appState.refreshActiveAnnouncement()
-                            await SeasonalThemeManager.shared.syncIfNeeded()
                             await UpcomingReminderManager.shared.checkRemindersIfNeeded()
                         }
                     }

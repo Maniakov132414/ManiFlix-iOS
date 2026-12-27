@@ -4,6 +4,7 @@ import Combine
 
 private struct Song: Identifiable, Codable {
     let id: String
+    let artistID: Int64?
     let title: String
     let artist: String
     let cover: URL?
@@ -15,6 +16,7 @@ private struct Song: Identifiable, Codable {
     }
     init(_ track: AppleTrack) {
         id = track.id
+        artistID = track.artistID
         title = track.title
         artist = track.artist
         cover = track.cover.flatMap { URL(string: $0.absoluteString.replacingOccurrences(of: "100x100bb", with: "900x900bb")) }
@@ -379,7 +381,8 @@ private final class Deck: ObservableObject {
     }
     func seek(_ value: Double) {
         cancelJoin()
-        player.seek(to: CMTime(seconds: max(0, min(duration, value)), preferredTimescale: 600))
+        state.seconds = max(0, min(duration, value))
+        player.seek(to: CMTime(seconds: state.seconds, preferredTimescale: 600))
     }
     func finish(_ item: Any?) {
         guard let item = item as? AVPlayerItem, player.currentItem === item else { return }
@@ -393,8 +396,7 @@ private struct Cover: View {
     let song: Song
     let size: CGFloat
     var body: some View {
-        AsyncImage(url: song.cover) { image in image.resizable().scaledToFill() }
-        placeholder: { ZStack { Color(white: 0.14); Image(systemName: "music.note") } }
+        AsyncImage(url: song.cover) { image in image.resizable().scaledToFill() } placeholder: { ZStack { Color(white: 0.14); Image(systemName: "music.note") } }
         .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: size * 0.055, style: .continuous))
     }
 }
@@ -456,48 +458,248 @@ private struct Interlude: View {
     let deck: Deck
     let start: Double
     let end: Double
+    private func ease(_ x: Double) -> Double { x * x * (3 - 2 * x) }
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0/45, paused: !deck.playing)) { _ in
-            let duration = max(end - start, 0.1)
-            let cycles = max(1, (duration / 2.6).rounded())
-            let phase = ((deck.presentationTime - start) * cycles / duration).truncatingRemainder(dividingBy: 1)
+            let span = max(0.01, end - start)
+            let time = deck.presentationTime
+            let beat = 3 * (time - start) / span
+            let release = min(0.62, span * 0.15)
+            let phase = max(0.0, min(1.0, 1 - (end - time) / release))
+            let fall = max(0.0, (phase - 0.38) / 0.62)
+            let pop = phase < 0.38 ? ease(phase / 0.38) : 1 - ease(fall)
+            let drop = 3.5 * pow(sin(Double.pi * fall), 2)
+            let fade = ease(max(0.0, (fall - 0.22) / 0.78))
             HStack(spacing: 13) {
                 ForEach(0..<3, id: \.self) { i in
-                    let t = max(0.0, min(1.0, (phase - Double(i) * 0.245) / 0.51))
-                    let lift = pow(sin(t * Double.pi), 2)
+                    let turn = i == 2 ? min(0.78, 0.97 - 3 * release / span) : 0.78
+                    let t = max(0.0, min(1.0, (beat - Double(i)) / turn))
+                    let lift = t == 1 ? 0.0 : pow(sin(t * Double.pi), 2)
+                    let lit = t < 0.5 ? lift : 1.0
+                    let glow = (0.62 * lit + 0.38 * (lift + pop)) * (1 - fade)
                     Circle().fill(.white).frame(width: 15, height: 15)
-                        .shadow(color: .white.opacity(lift), radius: 12)
-                        .opacity(0.4 + lift * 0.6).scaleEffect(1 + 0.38 * lift)
-                        .offset(y: -13 * lift)
+                        .shadow(color: .white.opacity(glow), radius: 12)
+                        .opacity(0.4 + lit * 0.6 - 0.83 * fade)
+                        .scaleEffect(1 + 0.38 * lift + 0.42 * pop)
+                        .offset(x: Double(i - 1) * 7 * pop, y: drop - 13 * lift)
                 }
             }.padding(.vertical, 16).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
+private struct TVArtistProfile: View {
+    let seed: Song
+    let back: () -> Void
+    let play: ([Song], Int) -> Void
+    @State private var songs = [Song]()
+    @State private var releases = [AppleCatalog.Release]()
+    @State private var selected: AppleCatalog.Release?
+    @State private var albumSongs = [Song]()
+    @State private var tab = 0
+    @State private var loading = true
+    @State private var failed = false
+    @State private var releaseFailed = false
+    @State private var attempt = 0
+    @State private var albumLoading = false
+    @State private var albumFailed = false
+    @State private var albumAttempt = 0
+    private let labels = ["Tổng quan", "Bài hát", "Album", "Đĩa đơn & EP"]
+
+    private func goBack() {
+        if selected != nil { selected = nil } else { back() }
+    }
+    private func tracks(_ list: [Song], preview: Bool = false) -> some View {
+        ForEach(Array(list.prefix(preview ? 5 : list.count).enumerated()), id: \.element.id) { index, song in
+            Button { play(list, index) } label: {
+                HStack(spacing: 24) {
+                    Cover(song: song, size: 78)
+                    VStack(alignment: .leading) {
+                        Text(song.title).font(.headline)
+                        Text(song.artist).font(.caption)
+                    }.lineLimit(1)
+                    Spacer()
+                    Image(systemName: "play.fill")
+                }
+            }
+        }
+    }
+    private var albums: some View {
+        let items = tab == 0 ? Array(releases.prefix(6)) : releases.filter { $0.single == (tab == 3) }
+        return Group {
+            if releaseFailed {
+                Button("Tải lại các bản phát hành") { attempt += 1 }
+            } else if items.isEmpty {
+                Text("Chưa có bản phát hành trong mục này.").foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 36), count: 3), spacing: 40) {
+                    ForEach(items) { item in
+                        Button {
+                            albumSongs = []
+                            albumLoading = true
+                            selected = item
+                        } label: {
+                            VStack(alignment: .leading, spacing: 12) {
+                                AsyncImage(url: item.artwork) { image in
+                                    image.resizable().scaledToFill()
+                                } placeholder: { Color.white.opacity(0.1) }
+                                .aspectRatio(1, contentMode: .fit)
+                                .clipShape(RoundedRectangle(cornerRadius: 18))
+                                Text(item.collectionName).font(.headline).lineLimit(2)
+                                Text(String(item.releaseDate.prefix(4))).font(.caption)
+                            }
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+    var body: some View {
+        HStack(spacing: 60) {
+            VStack(spacing: 26) {
+                Cover(song: seed, size: 340)
+                Text(seed.artist).font(.title.bold()).multilineTextAlignment(.center).lineLimit(3)
+                Button("Quay lại", action: goBack)
+            }.frame(width: 460)
+            VStack(alignment: .leading) {
+                HStack(spacing: 26) {
+                    ForEach(labels.indices, id: \.self) { i in
+                        Button { selected = nil; tab = i } label: {
+                            Text(labels[i]).font(.headline).foregroundStyle(tab == i ? Color.orange : Color.primary)
+                        }
+                    }
+                }.padding(.horizontal, 36)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 30) {
+                        if loading {
+                            ProgressView()
+                        } else if failed {
+                            Button("Tải lại hồ sơ") { attempt += 1 }
+                        } else if let selected {
+                            Text(selected.collectionName).font(.title2.bold())
+                            if albumLoading { ProgressView() }
+                            else if albumFailed { Button("Tải lại album") { albumAttempt += 1 } }
+                            else { tracks(albumSongs) }
+                        } else {
+                            if tab == 0 { Text("Bài hát nổi bật").font(.title2.bold()) }
+                            if tab < 2 { tracks(songs, preview: tab == 0) }
+                            if tab == 0 { Text("Phát hành gần đây").font(.title2.bold()) }
+                            if tab != 1 { albums }
+                        }
+                    }.padding(40)
+                }.id(selected.map { String($0.id) } ?? labels[tab])
+            }
+        }
+        .padding(60)
+        .onExitCommand(perform: goBack)
+        .task(id: attempt) {
+            loading = true
+            let result = try? await AppleCatalog.artistSongs(trackID: seed.id, artistID: seed.artistID)
+            guard !Task.isCancelled else { return }
+            songs = (result ?? []).map(Song.init)
+            failed = songs.isEmpty
+            if let key = seed.artistID ?? songs.first?.artistID {
+                let rows = try? await AppleCatalog.artistReleases(key)
+                guard !Task.isCancelled else { return }
+                releaseFailed = rows == nil
+                releases = rows ?? []
+            }
+            loading = false
+        }
+        .task(id: "\(selected?.id ?? 0)-\(albumAttempt)") {
+            guard let selected else { return }
+            albumLoading = true
+            let result = try? await AppleCatalog.releaseSongs(selected.id)
+            guard !Task.isCancelled else { return }
+            albumSongs = (result ?? []).map(Song.init)
+            albumFailed = albumSongs.isEmpty
+            albumLoading = false
+        }
+    }
+}
+
+private struct TVSongArtwork: View {
+    let song: Song
+    @State private var ratio: CGFloat = 1
+
+    var body: some View {
+        ZStack {
+            Cover(song: song, size: 465)
+            TVLoop(id: song.id, wide: false, onPortrait: { ratio = $0 })
+                .frame(width: 465 * ratio, height: 465)
+        }
+        .frame(width: 465 * ratio, height: 465)
+        .clipShape(RoundedRectangle(cornerRadius: 26))
+    }
+}
+
 @MainActor
 struct TVMusic: View {
     var onBack: (() -> Void)? = nil
     @FocusState private var topAction: String?
+    @FocusState private var seeking: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var deck = Deck()
     @State private var songs = [Song]()
+    @State private var homeChart = [Song]()
+    @State private var showingSearch = false
     @State private var query = ""
     @State private var section = 0
     @State private var loading = true
     @State private var loadError = false
     @State private var showLyrics = true
+    @State private var profile: Song?
+    @State private var portraitID: String?
     @Environment(\.scenePhase) private var phase
 
     private var list: [Song] { section == 1 ? deck.state.liked : section == 2 ? deck.state.queue : songs }
+    private func playSelection(_ song: Song, at index: Int) {
+        guard section == 0, showingSearch else {
+            deck.load(list, index)
+            return
+        }
+        let liked = deck.state.liked
+        let preferred = Set(liked.map { $0.artist.lowercased() } + [song.artist.lowercased()])
+        var ids: Set<String> = [song.id]
+        var titles: Set<String> = [song.title.lowercased()]
+        var pool = (liked + homeChart).shuffled().filter {
+            ids.insert($0.id).inserted && titles.insert($0.title.lowercased()).inserted
+        }
+        var picks = [song]
+        var counts = [String: Int]()
+        while picks.count < 13 && !pool.isEmpty {
+            let last = picks.last?.artist.lowercased()
+            let candidates = pool.indices.filter { pool[$0].artist.lowercased() != last }
+            let choices = candidates.isEmpty ? Array(pool.indices) : candidates
+            let favorites = choices.filter { preferred.contains(pool[$0].artist.lowercased()) }
+            guard let i = (Bool.random() ? favorites.randomElement() : nil) ?? choices.randomElement() else { break }
+            let next = pool.remove(at: i)
+            picks.append(next)
+            let artist = next.artist.lowercased()
+            counts[artist, default: 0] += 1
+            if counts[artist] == 2 { pool.removeAll { $0.artist.lowercased() == artist } }
+        }
+        deck.load(picks, 0)
+    }
     var body: some View {
         ZStack {
             Color(white: 0.045).ignoresSafeArea()
-            if deck.expanded, let song = deck.state.current {
-                if cinema { fullStage(song) } else { player(song).transition(.opacity) }
+            if let artist = profile {
+                TVArtistProfile(seed: artist, back: { profile = nil }) { tracks, index in
+                    profile = nil
+                    deck.load(tracks, index)
+                    deck.expanded = true
+                }.transition(.move(edge: .trailing).combined(with: .opacity))
+            } else if deck.expanded, let song = deck.state.current {
+                if cinema { fullStage(song).transition(.opacity) }
+                else { player(song).transition(.move(edge: .bottom).combined(with: .opacity)) }
             } else {
                 catalog
             }
         }
         .animation(.easeInOut(duration: 0.32), value: deck.expanded)
+        .animation(.easeInOut(duration: 0.32), value: cinema)
+        .animation(.easeInOut(duration: 0.32), value: showLyrics)
+        .animation(.easeInOut(duration: 0.28), value: profile?.id)
         .task(id: query) {
             loading = true
             loadError = false
@@ -506,6 +708,8 @@ struct TVMusic: View {
                 let result = try await AppleCatalog.fetch(query)
                 try Task.checkCancellation()
                 songs = result.map(Song.init)
+                showingSearch = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                if !showingSearch { homeChart = songs }
             } catch { if !Task.isCancelled { loadError = true; songs = [] } }
             if !Task.isCancelled { loading = false }
         }
@@ -543,6 +747,10 @@ struct TVMusic: View {
                         .opacity(section == i ? 1 : 0.67)
                 }
             }
+            if section == 0, showingSearch, !loading,
+               let match = songs.first(where: { $0.artist.localizedCaseInsensitiveCompare(query.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame }) {
+                Button { profile = match } label: { Label(match.artist, systemImage: "person.crop.circle") }
+            }
             if list.isEmpty {
                 Spacer()
                 if section == 0 && loading { ProgressView() }
@@ -553,7 +761,7 @@ struct TVMusic: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 42), count: 5), spacing: 42) {
                         ForEach(Array(list.enumerated()), id: \.element.id) { i, song in
                             Button {
-                                deck.load(list, i)
+                                playSelection(song, at: i)
                                 deck.expanded = true
                             } label: {
                                 VStack(alignment: .leading, spacing: 7) {
@@ -591,47 +799,92 @@ struct TVMusic: View {
     private func stamp(_ n: Double) -> String { String(format: "%d:%02d", Int(n)/60, Int(n)%60) }
 
     @State private var cinema = false
+    @State private var cinemaLyrics = false
     @State private var hud = true
     @State private var activity = 0
     private func wake() {
         hud = true
         activity += 1
     }
+    private var songTimeline: some View {
+        let elapsed = min(deck.duration, deck.state.seconds)
+        let fraction = elapsed / max(1, deck.duration)
+        return GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(seeking ? 0.34 : 0.21))
+                Capsule().fill(.white).frame(width: geometry.size.width * CGFloat(fraction))
+            }
+            .frame(height: seeking ? 16 : 8)
+            .frame(maxHeight: .infinity)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: seeking)
+            .animation(reduceMotion ? nil : .linear(duration: 0.1), value: fraction)
+        }
+        .frame(height: 44)
+        .contentShape(Rectangle())
+        .focusable(deck.duration > 0)
+        .focused($seeking)
+        .accessibilityLabel("Tua bài hát")
+        .accessibilityValue(stamp(elapsed) + " / " + stamp(deck.duration))
+        .onMoveCommand { direction in
+            guard direction == .left || direction == .right else { return }
+            wake()
+            deck.seek(deck.state.seconds + (direction == .left ? -5 : 5))
+        }
+    }
     private func fullStage(_ song: Song) -> some View {
         GeometryReader { g in
             ZStack(alignment:.bottomLeading) {
                 Color.black
-                AsyncImage(url:song.backdrop) { image in image.resizable().scaledToFill() }
-                    placeholder:{ Color(white:0.09) }
+                AsyncImage(url:song.backdrop) { image in image.resizable().scaledToFill() } placeholder:{ Color(white:0.09) }
                     .frame(width:g.size.width,height:g.size.height).clipped().id(song.id)
-                TVLoop(id:song.id,wide:true).frame(width:g.size.width,height:g.size.height)
+                TVLoop(id:song.id,wide:true,onPortrait: { _ in portraitID = song.id })
+                    .frame(width:g.size.width,height:g.size.height)
+                    .offset(x: cinemaLyrics && portraitID == song.id && !deck.lyrics.isEmpty ? -g.size.width * 0.28 : 0)
                 if let next = deck.incoming, deck.overlap > 0 {
-                    AsyncImage(url:next.backdrop) { image in image.resizable().scaledToFill() }
-                        placeholder:{ Color.clear }
+                    AsyncImage(url:next.backdrop) { image in image.resizable().scaledToFill() } placeholder:{ Color.clear }
                         .frame(width:g.size.width,height:g.size.height).clipped().opacity(deck.overlap)
                 }
                 LinearGradient(colors:[.black.opacity(0.10),.clear,.black.opacity(0.76)], startPoint:.top,endPoint:.bottom)
+                if cinemaLyrics && !deck.lyrics.isEmpty {
+                    LinearGradient(colors:[.clear,.black.opacity(0.65)],startPoint:.leading,endPoint:.trailing)
+                    lyricList
+                        .frame(width:g.size.width * 0.48,height:g.size.height * 0.54)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topTrailing)
+                        .padding(.top,44).padding(.trailing,80)
+                }
                 VStack(alignment:.leading,spacing:36) {
                     HStack(spacing:30) {
-                        Cover(song:song,size:126)
-                        VStack(alignment:.leading,spacing:8) {
-                            Text(song.title).font(.title.bold()).lineLimit(1)
-                            Text(song.artist).font(.headline).foregroundStyle(.secondary).lineLimit(1)
+                        if !cinemaLyrics || deck.lyrics.isEmpty || portraitID != song.id {
+                            Cover(song:song,size:126)
+                            VStack(alignment:.leading,spacing:8) {
+                                Text(song.title).font(.title.bold()).lineLimit(1)
+                                Text(song.artist).font(.headline).foregroundStyle(.secondary).lineLimit(1)
+                            }
                         }
                         Spacer()
                         if deck.overlap > 0 { Text("Hòa âm").font(.headline) }
                     }
                     if hud {
-                        ProgressView(value:min(deck.duration,deck.state.seconds),total:max(1,deck.duration)).tint(.white)
+                        HStack {
+                            Text(stamp(deck.state.seconds))
+                            songTimeline
+                            Text(stamp(deck.duration))
+                        }.font(.caption).monospacedDigit()
                         HStack(spacing:36) {
                             controls
                             Spacer()
+                            Button { wake(); cinemaLyrics.toggle() } label:{
+                                Image(systemName:cinemaLyrics ? "mic.fill" : "mic")
+                            }.disabled(deck.lyrics.isEmpty).accessibilityLabel(cinemaLyrics ? "Ẩn lời bài hát" : "Hiện lời bài hát")
                             Button { cinema = false } label:{ Image(systemName:"arrow.down.right.and.arrow.up.left") }.accessibilityLabel("Thoát chế độ điện ảnh")
                         }
                     }
                 }.padding(.horizontal,104).padding(.bottom,84)
             }.frame(width:g.size.width,height:g.size.height).clipped()
         }.ignoresSafeArea().toolbar(.hidden, for: .tabBar)
+        .animation(.easeInOut(duration: 0.42), value: cinemaLyrics)
+        .animation(.easeInOut(duration: 0.42), value: portraitID)
         .accessibilityElement(children:.contain).accessibilityIdentifier("cinema-screen")
         // A focus target must survive auto-hide or Menu escapes to the tab bar.
         .focusable(!hud)
@@ -656,17 +909,16 @@ struct TVMusic: View {
             HStack(spacing: 110) {
                 VStack(spacing: 19) {
                     ZStack {
-                        Cover(song: song,size:465)
-                        TVLoop(id:song.id,wide:false).frame(width:465,height:465).clipShape(RoundedRectangle(cornerRadius:26))
+                        TVSongArtwork(song: song)
                         if deck.overlap > 0, let next = deck.incoming {
                             Cover(song:next,size:465).opacity(deck.overlap)
                         }
                     }.shadow(radius:22).id(song.id)
                     Text(song.title).font(.headline).lineLimit(1)
-                    Text(song.artist).foregroundStyle(.secondary).lineLimit(1)
+                    Button(song.artist) { profile = song }.buttonStyle(.plain).lineLimit(1)
                     HStack {
                         Text(stamp(deck.state.seconds))
-                        ProgressView(value: min(deck.state.seconds, deck.duration), total: max(1, deck.duration)).tint(.white)
+                        songTimeline
                         Text(stamp(deck.duration))
                     }.font(.caption).monospacedDigit()
                     HStack {
@@ -687,6 +939,7 @@ struct TVMusic: View {
                 }.frame(width: 650)
                 if showLyrics && !deck.lyrics.isEmpty {
                     lyricList.frame(width: 820, height: 755)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
             VStack {
