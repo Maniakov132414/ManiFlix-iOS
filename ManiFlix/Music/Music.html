@@ -905,7 +905,7 @@ nav button[aria-pressed=true],nav button[aria-pressed=true]:hover{color:white!im
 #lyrics #cinemaToggle svg{width:21px;height:21px}
 #lyrics:is(.mv-playing,.standalone,.lyric-focus) #cinemaToggle,#cinemaStage{display:none}
 @media(max-width:620px) and (orientation:portrait){#lyrics:not(.cinema) #cinemaToggle{display:none}}
-#lyrics.cinema[open]{display:block;isolation:isolate;padding:0;background:#101117}
+#lyrics.cinema[open]{display:block;overflow:clip;isolation:isolate;padding:0;background:#101117}
 #lyrics.cinema[open] :is(.mode-switch,.now-cover,#mfSeasonalCanvas,#mfSpectrum,#trackNotice,#artWash,.incoming-scene){display:none!important}
 #lyrics.cinema[open] :is(.stage,.now-art){display:contents!important}
 #lyrics.cinema[open] #cinemaStage{display:block;position:absolute;inset:0;overflow:hidden;isolation:isolate;background:linear-gradient(var(--cinema-mode-bg-color-from,#242933),var(--cinema-mode-bg-color-to,#13141a));z-index:0}
@@ -1075,7 +1075,17 @@ nav button[aria-pressed=true],nav button[aria-pressed=true]:hover{color:white!im
 #lyrics.cinema[open] .song-options #songPlay{background:white;color:#17171c}
 #lyrics.cinema[open] :is(#cinemaToggle,#closeLyrics,#deskSound,.timeline,.song-options){transition:opacity .35s}
 #lyrics.cinema.cine-idle[open]{cursor:none}
-#lyrics.cinema.cine-idle[open] :is(#cinemaToggle,#closeLyrics,#deskSound,.timeline,.song-options){opacity:0;pointer-events:none}
+#lyrics.cinema.cine-idle[open] :is(#cinemaToggle,#closeLyrics,#deskSound,.song-options){opacity:0;pointer-events:none}
+/* Keep only the timeline visible when a crossfade starts during idle Cinema. */
+#lyrics.cinema.cine-idle[open]:not(.mixing) .timeline{opacity:0;pointer-events:none}
+#lyrics.cinema.cine-idle.mixing[open] .cine-caption{transform:translateY(calc(-1 * min(123px,21vh)))}
+#lyrics.cinema[open] .stage .now-art .timeline .mix-label{
+ top:auto;bottom:calc(50% + 10px);width:max-content;max-width:80%;overflow:hidden;
+ white-space:nowrap;text-overflow:ellipsis;font-size:clamp(13px,1vw,16px);font-weight:650;
+ background:none;color:#fff;text-shadow:0 1px 5px #000,0 0 14px #0009;animation:none
+}
+#lyrics.cinema[open].mixing .stage .now-art .timeline:has(.held) .mix-label{opacity:0}
+
 #lyrics #translationMenu .choose-language{font-size:13px;color:#d4d4da;border-top:1px solid #ffffff20;border-radius:0;margin-top:4px}
 #lyrics #translationMenu .choose-language::after{content:'›';float:right;font-size:18px;line-height:1}
 #lyrics #lines button .pronunciation{font-weight:550;opacity:.76}
@@ -5434,7 +5444,7 @@ function tailTransition(a,b,earliest){
       art(cover,t);container.append(cover);
     }
     for(const label of [mixLabel,miniLabel]){
-      label.textContent=tr('Hòa âm','Mixing')+(label===miniLabel?' · '+t.title:'');
+      label.textContent=label===miniLabel?tr('Hòa âm','Mixing')+' · '+t.title:tr('Đang hòa âm','Mixing');
       label.title=t.title+' — '+t.artist;
     }
     const nextArt=scene.cloneNode();
@@ -6238,6 +6248,9 @@ function tailTransition(a,b,earliest){
   const widePlayer=matchMedia('(min-width:769px) and (min-height:491px)');
   function closeQueue(){
     if(dialog.classList.contains('queue-split')){
+      // Detach before the split column can fall back to the floating menu's
+      // geometry during its discrete display transition. showQueue reattaches it.
+      pop.remove();
       dialog.classList.remove('queue-split');
       if(!dialog.classList.contains('cover-only'))requestAnimationFrame(centerLine);
     }
