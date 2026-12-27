@@ -112,6 +112,9 @@ final class PlayerEngine: NSObject, ObservableObject {
     }
     @Published var flipHorizontal: Bool = false
     @Published var flipVertical: Bool = false
+    @Published private(set) var audioChoices: [String] = []
+    @Published private(set) var audioIndex = -1
+    private var preferredAudioCode: String?
     @Published var availableSubtitles: [SubtitleTrackOption] = []
     @Published var selectedSubtitleId: String = "off"
     @Published var hasEngSub: Bool = false
@@ -345,6 +348,8 @@ final class PlayerEngine: NSObject, ObservableObject {
         userSeekedInsideAdIds.removeAll()
         lastPlayPosSec = 0
         didFailoverThisEpisode = false
+        audioChoices = []
+        audioIndex = -1
         availableSubtitles = []
         subtitleOptionsMap = [:]
         selectedSubtitleId = "off"
@@ -497,7 +502,7 @@ final class PlayerEngine: NSObject, ObservableObject {
     private func attachItemObservers(item: AVPlayerItem) {
         statusObserver = item.observe(\.status, options: [.new]) { [weak self] observedItem, _ in
             Task { @MainActor in
-                guard let self = self else { return }
+                guard let self = self, self.player.currentItem === observedItem else { return }
                 switch observedItem.status {
                 case .readyToPlay:
                     self.isBuffering = false
@@ -506,6 +511,7 @@ final class PlayerEngine: NSObject, ObservableObject {
                     if dur.isFinite && dur > 0 {
                         self.duration = dur
                     }
+                    self.refreshAudioChoices(for: observedItem)
                     if let group = observedItem.asset.mediaSelectionGroup(forMediaCharacteristic: .legible) {
                         var opts: [SubtitleTrackOption] = []
                         var map: [String: AVMediaSelectionOption] = [:]
@@ -633,6 +639,38 @@ final class PlayerEngine: NSObject, ObservableObject {
             return cur.name
         }
         return "Phụ đề"
+    }
+
+    private func refreshAudioChoices(for item: AVPlayerItem) {
+        audioChoices = []
+        audioIndex = -1
+        guard let group = item.asset.mediaSelectionGroup(forMediaCharacteristic: .audible) else { return }
+        let options = group.options
+        audioChoices = options.map { option in
+            let tag = option.extendedLanguageTag ?? option.locale?.languageCode ?? ""
+            let language = Locale(identifier: "vi").localizedString(forLanguageCode: String(tag.prefix(2)))
+            if let language = language, !tag.isEmpty, language.lowercased() != option.displayName.lowercased() {
+                return language + " · " + option.displayName
+            }
+            return option.displayName
+        }
+        if let code = preferredAudioCode, let match = options.first(where: { $0.extendedLanguageTag == code }) {
+            item.select(match, in: group)
+            audioIndex = options.firstIndex(of: match) ?? -1
+        } else if let selected = item.currentMediaSelection.selectedMediaOption(in: group) {
+            audioIndex = options.firstIndex(of: selected) ?? -1
+        }
+    }
+
+    func selectAudio(at index: Int) {
+        guard let item = player.currentItem,
+              let group = item.asset.mediaSelectionGroup(forMediaCharacteristic: .audible),
+              group.options.indices.contains(index), audioChoices.indices.contains(index) else { return }
+        let option = group.options[index]
+        item.select(option, in: group)
+        preferredAudioCode = option.extendedLanguageTag
+        audioIndex = index
+        showToast(audioChoices[index])
     }
 
     func selectSubtitle(id: String) {

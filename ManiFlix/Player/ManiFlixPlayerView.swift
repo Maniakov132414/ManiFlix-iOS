@@ -119,7 +119,10 @@ final class PlayerLayerHostUIView: UIView {
             self.layer.addSublayer(layer)
             hostedLayer = layer
         }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         layer.frame = bounds
+        CATransaction.commit()
     }
 
     override func layoutSubviews() {
@@ -192,8 +195,8 @@ struct ManiFlixPlayerView: View {
             Color.black.ignoresSafeArea()
 
             // Video layer respects Safe Area (Dynamic Island) unless Tràn viền is selected
-            let scaleX = (engine.flipHorizontal ? -1.0 : 1.0) * engine.customZoom * engine.customScaleX
-            let scaleY = (engine.flipVertical ? -1.0 : 1.0) * engine.customZoom * engine.customScaleY
+            let scaleX = (engine.flipHorizontal ? -1.0 : 1.0) * (engine.aspectMode == .freeCustom ? engine.customZoom * engine.customScaleX : 1)
+            let scaleY = (engine.flipVertical ? -1.0 : 1.0) * (engine.aspectMode == .freeCustom ? engine.customZoom * engine.customScaleY : 1)
             videoSurface
                 .scaleEffect(x: scaleX, y: scaleY)
                 .clipped()
@@ -506,7 +509,7 @@ struct ManiFlixPlayerView: View {
         .simultaneousGesture(
             MagnificationGesture()
                 .onChanged { value in
-                    guard !isLocked else { return }
+                    guard !isLocked, engine.aspectMode == .freeCustom else { return }
                     let base = pinchStartZoom ?? engine.customZoom
                     if pinchStartZoom == nil {
                         pinchStartZoom = base
@@ -514,8 +517,9 @@ struct ManiFlixPlayerView: View {
                     engine.customZoom = min(max(base * Double(value), 0.5), 2.0)
                 }
                 .onEnded { _ in
+                    guard pinchStartZoom != nil else { return }
                     pinchStartZoom = nil
-                    if !isLocked {
+                    if !isLocked && engine.aspectMode == .freeCustom {
                         engine.showToast("Thu phóng: \(Int(round(engine.customZoom * 100)))%")
                     }
                 }
@@ -823,6 +827,7 @@ struct ManiFlixPlayerView: View {
                         .frame(height: 32)
                     }
                     .adaptiveGlassCapsule()
+                    .accessibilityLabel("Âm thanh và phụ đề")
 
                     Button {
                         showAspectSheet = true
@@ -1187,6 +1192,25 @@ struct ManiFlixPlayerView: View {
                     subtitlePreviewCard
                 }
 
+                Section("Âm thanh") {
+                    if engine.audioChoices.isEmpty {
+                        Text("Nguồn này không có đường tiếng khác để chọn.")
+                            .foregroundColor(.secondary)
+                    } else {
+                        ForEach(engine.audioChoices.indices, id: \.self) { index in
+                            Button {
+                                engine.selectAudio(at: index)
+                            } label: {
+                                HStack {
+                                    Text(engine.audioChoices[index])
+                                    Spacer()
+                                    if engine.audioIndex == index { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Section("Ngôn ngữ phụ đề") {
                     subtitleLanguageControls
                 }
@@ -1195,7 +1219,7 @@ struct ManiFlixPlayerView: View {
                     subtitleCustomizationControls
                 }
             }
-            .navigationTitle("Phụ đề & Hiển thị")
+            .navigationTitle("Âm thanh và phụ đề")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -1677,7 +1701,13 @@ struct ManiFlixPlayerView: View {
                     .foregroundColor(.secondary)
                     .monospacedDigit()
             }
-            Slider(value: $engine.customZoom, in: 0.5...2.0, step: 0.02)
+            Slider(value: Binding(
+                get: { engine.customZoom },
+                set: { value in
+                    if engine.aspectMode != .freeCustom { engine.updateAspectMode(.freeCustom) }
+                    engine.customZoom = value
+                }
+            ), in: 0.5...2.0, step: 0.02)
                 .tint(prefs.currentAccentColor)
         }
 
@@ -1689,7 +1719,13 @@ struct ManiFlixPlayerView: View {
                     .foregroundColor(.secondary)
                     .monospacedDigit()
             }
-            Slider(value: $engine.customScaleX, in: 0.5...2.0, step: 0.02)
+            Slider(value: Binding(
+                get: { engine.customScaleX },
+                set: { value in
+                    if engine.aspectMode != .freeCustom { engine.updateAspectMode(.freeCustom) }
+                    engine.customScaleX = value
+                }
+            ), in: 0.5...2.0, step: 0.02)
                 .tint(prefs.currentAccentColor)
         }
 
@@ -1701,7 +1737,13 @@ struct ManiFlixPlayerView: View {
                     .foregroundColor(.secondary)
                     .monospacedDigit()
             }
-            Slider(value: $engine.customScaleY, in: 0.5...2.0, step: 0.02)
+            Slider(value: Binding(
+                get: { engine.customScaleY },
+                set: { value in
+                    if engine.aspectMode != .freeCustom { engine.updateAspectMode(.freeCustom) }
+                    engine.customScaleY = value
+                }
+            ), in: 0.5...2.0, step: 0.02)
                 .tint(prefs.currentAccentColor)
         }
 
