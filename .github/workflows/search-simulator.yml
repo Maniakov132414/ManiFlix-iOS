@@ -1,7 +1,7 @@
 name: iPhone search navigation
 on:
   push:
-    branches: [preview/track-visual]
+    branches: [preview/track-visual, preview/search-3610]
     paths: ['ManiFlix/Views/CatalogSearchView.swift', 'Tests/CatalogSearchUITests.swift', '.github/workflows/search-simulator.yml']
 permissions:
   contents: read

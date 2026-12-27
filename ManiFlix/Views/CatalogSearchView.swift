@@ -6,6 +6,7 @@ struct CatalogSearchView: View {
     @State private var containerWidth: CGFloat = UIScreen.main.bounds.width
     @State private var query: String = ""
     @State private var showGenrePicker = false
+    @State private var submission = 0
     @FocusState private var editingQuery: Bool
 
     private var searchBar: some View {
@@ -16,7 +17,10 @@ struct CatalogSearchView: View {
                 .focused($editingQuery)
                 .submitLabel(.search)
                 .disableAutocorrection(true)
-                .onSubmit { editingQuery = false }
+                .onSubmit {
+                    editingQuery = false
+                    submission &+= 1
+                }
                 .accessibilityIdentifier("catalog-query")
             if !query.isEmpty {
                 Button {
@@ -100,7 +104,7 @@ struct CatalogSearchView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 70)
                 } else {
-                    FilmSearchGrid(query: term, first: .available, width: containerWidth)
+                    FilmSearchGrid(query: term, first: .available, width: containerWidth, submission: submission)
                         .padding(.bottom, 92)
                 }
             }
@@ -125,8 +129,12 @@ struct FilmSearchGrid: View {
     var schedule: UpcomingResponse? = nil
     var scheduleLoading: Bool = false
 
+    var submission: Int = 0
+
     private struct Request: Equatable {
         let query: String
+        let submission: Int
+        let retry: Int
         let source: String
     }
 
@@ -140,20 +148,25 @@ struct FilmSearchGrid: View {
     @ObservedObject private var appState = AppState.shared
     @Environment(\.colorScheme) private var colorScheme
     @State private var completed: Request?
+    @State private var retryID = 0
+    @State private var failure: String?
+    @State private var catalogSource = ""
     @State private var catalog: [MovieItem]?
     @State private var calendar: UpcomingResponse?
     @State private var calendarLoading = true
     @State private var selectedItem: UpcomingItem?
 
     var body: some View {
-        let request = Request(query: query, source: prefs.normalizedBaseURL)
-        let hasCatalog = completed == request
+        let request = Request(query: query, submission: submission, retry: retryID, source: prefs.normalizedBaseURL)
+        let settled = completed == request
         let calendarRequest = CalendarRequest(source: request.source, modified: schedule?.updatedAt,
                                               needsFull: first == .available || schedule?.hasMoreReleases == true)
         let releases = calendarRequest.needsFull ? (calendar ?? schedule) : schedule
-        let loading = !hasCatalog || scheduleLoading || (calendarRequest.needsFull && calendarLoading)
+        let loading = !settled || (first == .upcoming && (scheduleLoading || (calendarRequest.needsFull && calendarLoading)))
+        let movies = settled && failure == nil ? (catalog ?? []) :
+            FilmSearchResults.matching(catalogSource == request.source ? (catalog ?? []) : [], query: query)
         let blocked = Set(appState.blockedMovies.map { $0.slug.lowercased() })
-        let result = FilmSearchResults(query: query, movies: hasCatalog ? (catalog ?? []) : [],
+        let result = FilmSearchResults(query: query, movies: movies,
                                        schedule: releases, blocked: { blocked.contains($0.lowercased()) })
         let sections = result.sections(first: first)
         VStack(alignment: .leading, spacing: 18) {
@@ -165,10 +178,20 @@ struct FilmSearchGrid: View {
                     .tint(prefs.currentAccentColor)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 30)
+            } else if let failure {
+                VStack(spacing: 12) {
+                    Text(failure)
+                        .font(.subheadline)
+                        .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
+                        .multilineTextAlignment(.center)
+                    Button(prefs.tr("Thử lại", "Try again")) { retryID &+= 1 }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("retry-catalog")
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
             } else if sections.isEmpty {
-                Text(catalog == nil || releases == nil
-                     ? prefs.tr("Chưa tải được đầy đủ kết quả. Vui lòng thử lại.", "Some results could not load. Please try again.")
-                     : prefs.tr("Không có kết quả cho “\(query)”", "No results for “\(query)”"))
+                Text(prefs.tr("Không có kết quả cho “\(query)”", "No results for “\(query)”"))
                     .font(.subheadline)
                     .foregroundColor(ManiFlixTheme.secondaryText(colorScheme))
                     .multilineTextAlignment(.center)
@@ -179,12 +202,26 @@ struct FilmSearchGrid: View {
         .padding(.horizontal, 16)
         .sheet(item: $selectedItem) { UpcomingDetailSheet(item: $0) }
         .task(id: request) {
-            guard completed != request else { return }
-            do { try await Task.sleep(nanoseconds: 320_000_000) }
-            catch { return }
-            let response = try? await ManiFlixAPI.shared.searchMovies(query: request.query, page: 1)
-            guard !Task.isCancelled, request.source == prefs.normalizedBaseURL else { return }
-            catalog = response.map { $0.items ?? [] }
+            guard !Task.isCancelled, completed != request || failure != nil else { return }
+            let refreshing = completed?.query == request.query && completed?.source == request.source
+            completed = nil
+            failure = nil
+            do {
+                if !refreshing { try await Task.sleep(nanoseconds: 320_000_000) }
+                let response = try await ManiFlixAPI.shared.searchMovies(query: request.query, forceRefresh: refreshing)
+                guard !Task.isCancelled, request.source == prefs.normalizedBaseURL else { return }
+                catalog = response.items ?? []
+                catalogSource = request.source
+            } catch {
+                guard !Task.isCancelled, request.source == prefs.normalizedBaseURL else { return }
+                if let apiError = error as? APIError {
+                    failure = apiError.localizedDescription
+                } else if (error as? URLError)?.code == .timedOut {
+                    failure = prefs.tr("Tìm kiếm quá thời gian chờ.", "The search timed out.")
+                } else {
+                    failure = prefs.tr("Chưa cập nhật được kết quả. Hãy kiểm tra kết nối.", "Couldn’t refresh results. Check your connection.")
+                }
+            }
             completed = request
         }
         .task(id: calendarRequest) {
@@ -214,6 +251,7 @@ struct FilmSearchGrid: View {
                             MoviePosterCard(movie: movie)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("catalog-film-\(movie.slug)")
                     }
                 }
             }
@@ -229,9 +267,8 @@ struct FilmSearchGrid: View {
         calendar = first == .available ? saved : nil
         defer { if !Task.isCancelled { calendarLoading = false } }
         guard let fresh = try? await ManiFlixAPI.shared.fetchUpcoming(full: true),
-              !Task.isCancelled, source == prefs.normalizedBaseURL,
-              await UpcomingScheduleCache.shared.save(fresh, source: source),
               !Task.isCancelled, source == prefs.normalizedBaseURL else { return }
         calendar = fresh
+        _ = await UpcomingScheduleCache.shared.save(fresh, source: source)
     }
 }

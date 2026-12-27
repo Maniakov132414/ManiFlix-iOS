@@ -128,7 +128,7 @@ final class ManiFlixAPI {
         req.httpMethod = method
         req.timeoutInterval = requestTimeout
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("ManiFlix/3.6.9", forHTTPHeaderField: "User-Agent")
+        req.setValue("ManiFlix/3.6.10", forHTTPHeaderField: "User-Agent")
         if forceRefresh {
             req.cachePolicy = .reloadIgnoringLocalCacheData
         }
@@ -242,15 +242,37 @@ final class ManiFlixAPI {
         )
     }
 
-    func searchMovies(query: String, page: Int = 1) async throws -> SearchResponse {
-        try await request(
-            path: "/api/search",
-            query: [
-                URLQueryItem(name: "q", value: query),
-                URLQueryItem(name: "page", value: "\(page)")
-            ],
-            cacheTTL: 60
-        )
+    func searchMovies(query: String, page: Int = 1, forceRefresh: Bool = false) async throws -> SearchResponse {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+        let params = [URLQueryItem(name: "q", value: term), URLQueryItem(name: "page", value: String(page))]
+        let source = baseURL
+        for attempt in 0...1 {
+            try Task.checkCancellation()
+            guard source == baseURL else { throw CancellationError() }
+            do {
+                // Let URLSession cancel partial queries as the user types. A failed or invalid
+                // search should never be replayed from the shared raw response cache.
+                return try await request(path: "/api/search", query: params,
+                                         forceRefresh: forceRefresh || attempt > 0)
+            } catch {
+                try Task.checkCancellation()
+                guard attempt == 0, Self.canRetrySearch(error) else { throw error }
+                try await Task.sleep(nanoseconds: 450_000_000)
+            }
+        }
+        throw APIError.decodingFailed
+    }
+
+    private static func canRetrySearch(_ error: Error) -> Bool {
+        if let network = error as? URLError {
+            return [.networkConnectionLost, .timedOut, .cannotConnectToHost].contains(network.code)
+        }
+        guard let apiError = error as? APIError else { return false }
+        switch apiError {
+        case .badStatus(let status, _): return [502, 503, 504].contains(status)
+        case .decodingFailed: return true
+        default: return false // Includes 429 and Retry-After.
+        }
     }
 
     func fetchMovieDetail(slug: String) async throws -> MovieDetailResponse {

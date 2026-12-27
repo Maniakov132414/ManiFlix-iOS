@@ -13,8 +13,13 @@ final class CatalogSearchUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         XCTAssertTrue(field.isHittable)
         field.tap()
-        field.typeText("Echo")
-        XCTAssertEqual(field.value as? String, "Echo")
+        field.typeText("Tokyo")
+        XCTAssertEqual(field.value as? String, "Tokyo")
+        let cards = app.descendants(matching: .any)
+        let results = cards.matching(NSPredicate(format: "identifier BEGINSWITH 'catalog-film-'"))
+        XCTAssertTrue(results.firstMatch.waitForExistence(timeout: 50))
+        field.typeText(" Swindlers")
+        XCTAssertTrue(cards["catalog-film-lua-dao-o-tokyo"].firstMatch.waitForExistence(timeout: 50))
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "Search"
         shot.lifetime = .keepAlways

@@ -87,6 +87,24 @@ struct UpcomingOutageChecks {
         precondition(search("passage", [], schedule).sections(first: .available) == [.upcoming])
         precondition(search("tunnel", movies, nil).sections(first: .upcoming) == [.available])
         precondition(search("unknown", [], schedule).sections(first: .upcoming).isEmpty)
+        func catalog(_ raw: String) throws -> SearchResponse {
+            try JSONDecoder().decode(SearchResponse.self, from: Data(raw.utf8))
+        }
+        let mixed = try catalog(#"""
+        {"items":[{"name":"Lừa đảo ở Tokyo","slug":"lua-dao-o-tokyo","_id":134,"origin_name":"Tokyo Swindlers"},
+                  null,{"name":"bad","slug":"broken","sub_langs":{}},{"name":"Taxi Tokyo","slug":"taxi","_id":"b"}],
+         "totalItems":"4"}
+        """#)
+        let valid = mixed.items ?? []
+        precondition(valid.map(\.slug) == ["lua-dao-o-tokyo", "taxi"] && mixed.totalItems == 4)
+        for term in ["Lừa đảo ở tokyo", "lua dao o tokyo", "Tokyo Swindlers"] {
+            precondition(FilmSearchResults.matching(valid, query: term).map(\.slug) == ["lua-dao-o-tokyo"])
+        }
+        precondition(FilmSearchResults.matching(valid, query: "Tokyo").count == 2)
+        precondition(FilmSearchResults.matching(valid, query: "Osaka").isEmpty)
+        precondition((try? catalog(#"{"items":[]}"#))?.items?.count == 0)
+        precondition((try? catalog(#"{"items":[null,{"slug":""}]}"#)) == nil)
+        precondition((try? catalog(#"{"error":"offline"}"#)) == nil)
         print("HTTP errors, Retry-After, offline calendar and bidirectional search passed")
     }
 }

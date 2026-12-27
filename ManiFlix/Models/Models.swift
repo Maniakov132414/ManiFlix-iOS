@@ -84,6 +84,30 @@ struct SearchResponse: Codable {
     let items: [MovieItem]?
     let totalItems: Int?
     let hasMore: Bool?
+
+    // One malformed upstream entry must not discard the other providers' results.
+    private struct Row: Decodable {
+        let movie: MovieItem?
+        init(from decoder: Decoder) throws {
+            movie = try? MovieItem(from: decoder)
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let rows = try container.decode([Row].self, forKey: .items)
+        let valid = rows.compactMap(\.movie).filter {
+            !$0.slug.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard rows.isEmpty || !valid.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .items, in: container,
+                                                   debugDescription: "No usable catalog rows")
+        }
+        items = valid
+        totalItems = (try? container.decode(FlexibleInt.self, forKey: .totalItems))?.value
+        hasMore = try? container.decode(Bool.self, forKey: .hasMore)
+    }
 }
 
 struct PaginationInfo: Codable {

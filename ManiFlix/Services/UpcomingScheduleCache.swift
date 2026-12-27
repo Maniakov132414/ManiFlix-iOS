@@ -72,6 +72,16 @@ struct FilmSearchResults {
             .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
     }
 
+    // During a failed or in-flight search, never show unrelated rows from the previous query.
+    static func matching(_ movies: [MovieItem], query: String) -> [MovieItem] {
+        let term = normalize(query)
+        guard !term.isEmpty else { return [] }
+        return movies.filter { movie in
+            let names: [String?] = [movie.name, movie.origin_name, movie.vi_name, movie.en_name, movie.romaji_name, movie.slug]
+            return names.compactMap { $0 }.contains { normalize($0).contains(term) }
+        }
+    }
+
     init(query: String, movies: [MovieItem], schedule: UpcomingResponse?, blocked: (String) -> Bool) {
         let term = Self.normalize(query)
         func allowed(_ key: String) -> Bool {
