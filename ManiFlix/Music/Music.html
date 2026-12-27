@@ -1235,7 +1235,7 @@ nav button[aria-pressed=true],nav button[aria-pressed=true]:hover{color:white!im
  <img class="cine-art mix-large" alt="" referrerpolicy="no-referrer">
  <div class="cine-caption"><img alt="" referrerpolicy="no-referrer"><div><strong></strong><small></small></div></div>
 </div>
-<button id="cinemaToggle" type="button" aria-pressed="false" aria-keyshortcuts="C" aria-label="Cinema Mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9V4h6m6 0h6v5M3 15v5h6m6 0h6v-5"/></svg></button>
+<button id="cinemaToggle" type="button" aria-pressed="false" aria-keyshortcuts="F" aria-label="Cinema Mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9V4h6m6 0h6v5M3 15v5h6m6 0h6v-5"/></svg></button>
 <div id="deskSound">
 <button id="deskMute" data-icon="volume" aria-label="Tắt tiếng"></button>
 <input id="deskVolume" type="range" min="0" max="1" step=".01" value="1" aria-label="Âm lượng">
@@ -2831,7 +2831,7 @@ function startManiFlixMusic(root) {
     const pic=$('#cinemaStage .cine-art');
     art(pic,current);
     const thumb=$('#cinemaStage .cine-caption img');
-    art(thumb,current);
+    art(thumb,mixIdentity||current);
     const tint=new Image(),id=current.id;
     for(const key of ['from','to'])cinemaStage.style.removeProperty('--cinema-mode-bg-color-'+key);
     tint.crossOrigin='anonymous';
@@ -2850,7 +2850,7 @@ function startManiFlixMusic(root) {
       }catch{}
     };
     if(current.cover)tint.src=thumb.src;
-    $('#cinemaStage strong').textContent=current.title;
+    $('#cinemaStage strong').textContent=(mixIdentity||current).title;
     updateMusicCredit();
   }
   const desktopLyrics=matchMedia('(hover:hover) and (pointer:fine)');
@@ -2910,7 +2910,7 @@ function startManiFlixMusic(root) {
     if(e.altKey||e.ctrlKey||e.metaKey)return;
     const active=inCinema();
     if(active)wakeCinema();
-    if(e.code==='KeyC'&&!e.repeat)cinema(!active);
+    if(window.mfTV&&e.code==='KeyC'&&!e.repeat)cinema(!active);
     else if(active&&['Escape','Backspace','GoBack','BrowserBack'].includes(e.key))cinema(false);
     else if(active&&e.code==='Space'&&!e.repeat)toggle.click();
     else if(active&&['ArrowLeft','ArrowRight'].includes(e.key)){
@@ -3172,7 +3172,7 @@ function startManiFlixMusic(root) {
     const audio=current&&mode==='song'&&record(current).nct;
     const lyrics=current&&mode==='song'&&savedLRC.get(current.id)?.provider==='NCT';
     if(current){
-      const byline=current.artist+(audio?' · NhacCuaTui.com':'');
+      const byline=(mixIdentity||current).artist+((mixIdentity?record(mixIdentity).nct:audio)?' · NhacCuaTui.com':'');
       $('#miniOpen small').textContent=byline;
       $('#cinemaStage small').textContent=byline;
     }
@@ -3679,34 +3679,64 @@ function startManiFlixMusic(root) {
         .replace(/([一1１]個でも)\s*[○◯〇](?=\s*が?あれば)/gu,kanaPlay?'$1小さな丸':'$1良いところ');
     });
   }
+  function lyricSource(text,values,i){
+    if(japaneseKana.test(text))return 'ja';
+    if(/\p{Script=Hangul}/u.test(text))return 'ko';
+    if(/\p{Script=Han}/u.test(text)){
+      const near=values.slice(Math.max(0,i-1),i+2).join(' ');
+      return japaneseKana.test(near)?'ja':'zh-CN';
+    }
+    return 'auto';
+  }
   async function pronounceRows(values,signal){
-    const allText=values.join('\n');
-    const source=japaneseKana.test(allText)?'ja':/[가-힣]/u.test(allText)?'ko':/\p{Script=Han}/u.test(allText)?'zh-CN':'auto';
-    const output=values.map(()=>''), groups=[];
-    let size=0;
-    for(const [i,line] of values.entries()){
-      if(!/[^\p{Script=Latin}\p{M}\p{N}\p{P}\p{S}\s]/u.test(line))continue;
-      const text=source==='ja'?line.replace(/[○◯〇]/gu,'まる'):line;
-      const n=encodeURIComponent(text).length+16;
-      if(n>6000||groups.length>32)throw Error('Lyrics too long');
-      if(!groups.length||size+n>6000){groups.push([]);size=0}
-      groups.at(-1).push({i,text});size+=n;
-    }
-    // Romanization collapses newlines. Retain explicit boundaries and reject shifted results.
-    for(const group of groups){
+    // Keep the original row slots, including blank slots for Latin-only lyrics.
+    const scripts=/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー〇◯○]+|[\p{Script=Hangul}]+|[^\p{Script=Latin}\p{N}\p{P}\p{S}\s\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/gu;
+    const bySource=new Map();
+    const rows=values.map((line,i)=>(line.normalize('NFC').match(scripts)||[]).filter(t=>/\p{L}/u.test(t)).map(raw=>{
+      const source=lyricSource(raw,values,i);
+      const text=source==='ja'?raw.replace(/[○◯〇]/gu,'まる'):raw;
+      if(!bySource.has(source))bySource.set(source,new Map());
+      const unique=bySource.get(source);
+      if(!unique.has(text))unique.set(text,{text,result:''});
+      return unique.get(text);
+    }));
+    if(!bySource.size)return values.map(()=>'');
+    let budget=24,blocked=false;
+    async function batch(source,group){
+      if(!group.length||signal.aborted||blocked||budget--<=0)return;
       const params=new URLSearchParams({client:'gtx',sl:source,tl:'en',dt:'rm',q:group.map(r=>r.text).join(' ||| ')});
-      const resp=await fetch('https://translate.googleapis.com/translate_a/single?'+params,{
-        signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'
-      });
-      if(!resp.ok)throw Error('Reading unavailable');
-      const [sentences]=await resp.json();
-      const chunks=sentences.map(s=>s[3]||'').join(' ').split(/\s*\|\s*\|\s*\|\s*/);
-      if(chunks.length!==group.length)throw Error('Line mismatch');
-      group.forEach(({i,text},j)=>{
-        const reading=chunks[j].trim();
-        if(reading&&reading!==text)output[i]=reading;
-      });
+      try{
+        const resp=await fetch('https://translate.googleapis.com/translate_a/single?'+params,{
+          signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'
+        });
+        if(!resp.ok){if([403,429].includes(resp.status))blocked=true;return}
+        const [sentences]=await resp.json();
+        const chunks=sentences.map(s=>s?.[3]||s?.[2]||'').join(' ').split(/\s*\|\s*\|\s*\|\s*/);
+        if(chunks.length===group.length){
+          group.forEach((row,j)=>{
+            const reading=chunks[j].trim();
+            if(reading!==row.text&&/\p{Script=Latin}/u.test(reading)&&!/[|]/.test(reading))row.result=reading;
+          });
+          return;
+        }
+        // Never assign a neighboring line's pronunciation after a lost separator.
+        if(group.length>1){
+          const mid=Math.ceil(group.length/2);
+          await batch(source,group.slice(0,mid));await batch(source,group.slice(mid));
+        }
+      }catch{/* Keep completed lines on timeout. */}
     }
+    for(const [source,unique] of bySource){
+      let group=[],size=0;
+      for(const item of unique.values()){
+        const n=encodeURIComponent(item.text).length+16;
+        if(n>5400)continue;
+        if(size+n>5400||group.length>=32){await batch(source,group);group=[];size=0}
+        group.push(item);size+=n;
+      }
+      await batch(source,group);
+    }
+    const output=rows.map(row=>row.map(r=>r.result).filter(Boolean).join(' '));
     if(!output.some(Boolean))throw Error('Reading unavailable');
     return output;
   }
@@ -3761,14 +3791,16 @@ function startManiFlixMusic(root) {
       const text=raw.replace(/\s+/gu,' ').trim();
       if(!text)continue;
       const n=encodeURIComponent(text).length+4;
-      if(!groups.length||size+n>4800||groups.at(-1).length>=36){groups.push([]);size=0}
-      groups.at(-1).push({i,text});size+=n;
+      const detected=lyricSource(text,values,i);
+      const source=detected!=='auto'?detected:vietnamese&&/[ăâđêôơưạ-ỹ]/iu.test(text)?'vi':'auto';
+      if(!groups.length||groups.at(-1)[0].source!==source||size+n>4800||groups.at(-1).length>=36){groups.push([]);size=0}
+      groups.at(-1).push({i,text,source});size+=n;
     }
     let budget=Math.max(24,groups.length*5),blocked=false;
     async function batch(rows){
       if(!rows.length||signal.aborted||blocked||budget--<=0)return;
       const q=rows.map(r=>r.text).join('\n');
-      const params=new URLSearchParams({client:'gtx',sl:vietnamese?'vi':japanese?'ja':'auto',tl:lang,dt:'t',q});
+      const params=new URLSearchParams({client:'gtx',sl:rows[0].source,tl:lang,dt:'t',q});
       try{
         const resp=await fetch('https://translate.googleapis.com/translate_a/single?'+params,{
           signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'
@@ -3855,10 +3887,10 @@ function startManiFlixMusic(root) {
     restore?.();
     if(changed&&idx){
       if(requestedLanguage&&!result)requestTranslation(requestedLanguage);
-      if(showReading&&!reading)requestTranslation('reading',true);
+      if(showReading&&!reading)requestTranslation('reading',true,true);
     }
   }
-  async function requestTranslation(lang,reading=false){
+  async function requestTranslation(lang,reading=false,automatic=false){
     const sheet=translatedSheet;
     if(!sheet)return;
     if(reading){readingJob?.abort();readingJob=null;showReading=!!lang}
@@ -3877,13 +3909,14 @@ function startManiFlixMusic(root) {
       if(active()){
         if(!reading&&saved.has(lang))rows.forEach((x,i)=>{if(!x&&saved.get(lang)[i])rows[i]=saved.get(lang)[i]});
         if(!reading&&rows.some((x,i)=>!x&&text[i]))notice(tr('Một số dòng chưa dịch được.','Some lines could not be translated.'));
+        if(reading&&!automatic&&!rows.some(Boolean))notice(tr('Không có đoạn cần phiên âm.','No pronunciation needed.'));
         saved.set(lang,rows);
       }
     }catch{
       if(active()){
-        if(reading)showReading=false;else requestedLanguage='';
+        if(!reading)requestedLanguage='';
         if(!languages.hidden)renderLanguages();
-        notice(reading?tr('Chưa có phiên âm cho lời này.','Pronunciation unavailable for these lyrics.'):
+        notice(reading?tr('Không tải được phiên âm. Thử lại nhé.','Could not load pronunciation. Please retry.'):
           tr('Không kết nối được dịch vụ dịch. Thử lại nhé.','Translation unavailable. Please retry.'));
       }
     }finally{
@@ -3956,8 +3989,8 @@ function startManiFlixMusic(root) {
     lines=synced?withBreaths(vocals):vocals.filter(l=>!l.instrumental);
     art($('#albumPoster'),current);
     dialog.style.setProperty('--album',current?.cover?'url('+JSON.stringify(current.cover)+')':'none');
-    $('#nowTitle').textContent=current?.title||'';
-    $('#nowSinger').textContent=current?.artist||'';updateMusicCredit();
+    $('#nowTitle').textContent=(mixIdentity||current)?.title||'';
+    $('#nowSinger').textContent=(mixIdentity||current)?.artist||'';updateMusicCredit();
     if(lyricTrackId!==current?.id){
       hideSources();
       clearTimeout(scrollTimer);
@@ -4872,7 +4905,7 @@ async function lookupAlternateLyrics(song, duration, signal, publicContact = '')
     document.documentElement.classList.toggle('mf-audio-on',on);
     if(!on)return;
     art($('#miniOpen img'),current);
-    $('#miniOpen strong').textContent=current.title;
+    $('#miniOpen strong').textContent=(mixIdentity||current).title;
     updateMusicCredit();
     heart($('#miniLike'),current);
     updateButtons();miniLayout();displayClock();startClock();
@@ -4969,8 +5002,8 @@ async function lookupAlternateLyrics(song, duration, signal, publicContact = '')
     musicAddress();refreshArtwork();displayClock();userScrollUntil=0;
     if(withLyrics)centerLine();
   }
-  linkArtist($('#nowSinger'),()=>current);
-  linkArtist($('#miniOpen small'),()=>current);
+  linkArtist($('#nowSinger'),()=>mixIdentity||current);
+  linkArtist($('#miniOpen small'),()=>mixIdentity||current);
    $('#miniOpen small').addEventListener('keyup',e=>e.stopPropagation());
   linkArtist($('#cinemaStage .cine-caption small'),()=>current);
   $('#cinemaStage').removeAttribute('aria-hidden');
@@ -5432,7 +5465,38 @@ function tailTransition(a,b,earliest){
   const mixLabel=node('span','mix-label'),miniLabel=node('span','mix-label');
   scrub.closest('.timeline').append(mixLabel);
   $('#miniOpen span:last-child').append(miniLabel);
+  let mixIdentity=null;
+  function paintMixIdentity(track,animate){
+    if(!track)return;
+    publishPlayback();
+    const byline=track.artist+(record(track).nct?' · NhacCuaTui.com':'');
+    for(const [selector,value] of [['#nowTitle',track.title],['#nowSinger',track.artist],['#miniOpen strong',track.title],['#miniOpen small',byline],['#cinemaStage strong',track.title],['#cinemaStage small',byline]]){
+      const el=$(selector);
+      el.textContent=value;
+      if(animate&&!reduceSeekMotion.matches&&el.animate)el.animate([{opacity:.1,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:310,easing:'ease-out'});
+    }
+    art($('#cinemaStage .cine-caption img'),track);
+    miniLabel.textContent=tr('Hòa âm','Mixing')+' · '+byline;
+  }
+  function mixVisual(deck,blend){
+    if(!deck.shown&&blend>=.5){
+      deck.shown=true;mixIdentity=deck.t;
+      paintMixIdentity(deck.t,true);
+    }
+    const fraction=blend.toFixed(4);
+    if(deck.scene)deck.scene.style.opacity=fraction;
+    if(deck.nextArt)deck.nextArt.style.opacity=fraction;
+    const slide=deck.motion==='slide';
+    for(const cover of deck.covers){
+      cover.style.setProperty('--mix',slide?'1':fraction);
+      if(slide)cover.style.transform='translateX('+((1-blend)*100).toFixed(2)+'%)';
+      else if(deck.motion==='zoom')cover.style.transform='scale('+(1+.14*(1-blend)).toFixed(4)+')';
+    }
+  }
   function showMix(deck){
+    deck.covers=[];deck.shown=false;
+    const plan=deck.plan||{};
+    deck.motion=reduceSeekMotion.matches||plan.length<2?'fade':plan.pivot||plan.split?'slide':'zoom';
     const t=deck.t;
     const scene=node('img','incoming-scene mix-large');
     scene.alt='';scene.referrerPolicy='no-referrer';art(scene,t);
@@ -5441,7 +5505,7 @@ function tailTransition(a,b,earliest){
       const cover=node('img','mix-cover');cover.alt='';cover.referrerPolicy='no-referrer';
       if(container===artwork)cover.classList.add('mix-large');
       cover.onload=()=>cover.classList.add('loaded');
-      art(cover,t);container.append(cover);
+      deck.covers.push(cover);art(cover,t);container.append(cover);
     }
     for(const label of [mixLabel,miniLabel]){
       label.textContent=label===miniLabel?tr('Hòa âm','Mixing')+' · '+t.title:tr('Đang hòa âm','Mixing');
@@ -5452,6 +5516,8 @@ function tailTransition(a,b,earliest){
     dialog.classList.add('mixing');mini.classList.add('mixing');
   }
   function hideMix(complete=false){
+    const shown=mixIdentity;mixIdentity=null;
+    if(!complete&&shown)paintMixIdentity(current,false);
     const release=el=>{
       if(!el)return;
       if(!complete){el.remove();return}
@@ -5773,9 +5839,7 @@ function tailTransition(a,b,earliest){
           const progress=Math.max(0,(audioContext.currentTime-scheduled.anchor)/scheduled.length);
           if(progress>=1||clock.currentTime>=scheduled.end){advance();return}
           const blend=progress*progress*(3-2*progress);
-          if(deck.scene)deck.scene.style.opacity=blend.toFixed(4);
-          if(deck.nextArt)deck.nextArt.style.opacity=blend.toFixed(4);
-          for(const cover of [artwork,$('.mini-art')])cover.style.setProperty('--mix',blend.toFixed(4));
+          mixVisual(deck,blend);
           mixFrame=requestAnimationFrame(step);
         }
         deck.step=step;step();
@@ -5885,21 +5949,18 @@ function tailTransition(a,b,earliest){
     if(!savedLRC.has(t.id))loadLines();
     refreshMV();saveSession();
     reflectVolume();updateBuffer();displayClock();
-    if(deck.active){
-      for(const el of [$('#nowTitle'),$('#nowSinger'),$('#miniOpen strong'),$('#miniOpen small')]){
-        el.animate([{opacity:.12,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:350,easing:'ease-out'});
-      }
-    }
+    if(deck.active&&!deck.shown)paintMixIdentity(t,true);
     note.textContent='';if(ready.paused)playAudio();else publishPlayback();startClock();prepareNext();
   }
   function publishPlayback(){
     if(handedOff)return;
     const session=navigator.mediaSession;
     if(!session||!current||mode!=='song')return;
+    const identity=mixIdentity||current;
     try{
-      if(session.metadata?.title!==current.title||session.metadata?.artist!==current.artist){
-        session.metadata=new MediaMetadata({title:current.title,artist:current.artist,album:current.albumName||'',
-          artwork:current.cover?[{src:current.cover}]:[]});
+      if(session.metadata?.title!==identity.title||session.metadata?.artist!==identity.artist){
+        session.metadata=new MediaMetadata({title:identity.title,artist:identity.artist,album:identity.albumName||'',
+          artwork:identity.cover?[{src:identity.cover}]:[]});
       }
       session.playbackState=clock.paused?'paused':'playing';
       const duration=mediaLength(clock,current.duration);
@@ -6508,6 +6569,69 @@ function tailTransition(a,b,earliest){
     if(drag&&e.changedTouches[0].clientY-drag.y>Math.min(105,innerHeight*.14))minimize();
     cancelPull();
   });
+  function showPlayerKeys(parent,title,rows){
+    const help=document.createElement('dialog');
+    help.className='mf-key-help';
+    help.setAttribute('aria-label',title);
+    help.innerHTML='<style>'+
+      'dialog.mf-key-help{box-sizing:border-box;margin:auto;width:min(414px,92vw);max-height:85vh;overflow:auto;border:1px solid #ffffff24;border-radius:22px;padding:22px;background:#19191ff7;color:#fff;box-shadow:0 18px 80px #0009;font:15px/1.45 system-ui;text-align:left}'+
+      '.mf-key-help::backdrop{background:#0008}.mf-key-help>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid #ffffff15}'+
+      '.mf-key-help>div:first-of-type{font-size:19px;font-weight:700;border:none;padding-top:0}.mf-key-help button{background:#ffffff16;border:0;border-radius:50%;color:white;font-size:23px;width:34px;height:34px;cursor:pointer}'+
+      '.mf-key-help kbd{display:inline-block;min-width:18px;text-align:center;font:600 13px/23px system-ui;border:1px solid #ffffff2e;background:#ffffff10;border-radius:6px;padding:0 6px;margin:2px;color:white}.mf-key-help span{flex-shrink:0}</style>'+
+      '<div><b></b><button type="button" aria-label="Đóng">×</button></div>';
+    help.querySelector('b').textContent=title;
+    for(const [label,keys] of rows){
+      const row=document.createElement('div'),group=document.createElement('span');
+      row.textContent=label;
+      for(const key of keys.split('|')){
+        const k=document.createElement('kbd');k.textContent=key;group.append(k);
+      }
+      row.append(group);help.append(row);
+    }
+    help.querySelector('button').onclick=()=>help.close();
+    help.addEventListener('click',e=>{if(e.target===help)help.close()});
+    help.onclose=()=>help.remove();
+    parent.append(help);help.showModal();
+  }
+  function helpShortcut(e){
+    return (e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&(e.code==='Slash'||e.key==='/');
+  }
+  document.addEventListener('keydown',e=>{
+    if(window.mfTV||e.defaultPrevented||e.isComposing||(!dialog.open&&!root.host.classList.contains('open')))return;
+    const target=e.composedPath()[0],help=root.querySelector('.mf-key-help[open]');
+    if(help){
+      if(helpShortcut(e)){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)help.close()}
+      return;
+    }
+    if(target.isContentEditable||target.closest?.('input:not([type=range]),textarea,select,[role=textbox],[role=menu],dialog:not(#lyrics)')||
+      document.querySelector('dialog[open],[aria-modal=true]:not([hidden]):not([aria-hidden=true])')||!pop.hidden||!optionsBox.hidden||!languages.hidden||!menu.hidden||seekGesture)return;
+    if(helpShortcut(e)){
+      e.preventDefault();e.stopImmediatePropagation();
+      if(!e.repeat)showPlayerKeys(root,tr('Phím tắt nghe nhạc','Music shortcuts'),[
+        [tr('Phát hoặc tạm dừng','Play or pause'),'K|Space'],[tr('Lùi 5 giây','Back 5 seconds'),'←|J'],[tr('Tiến 5 giây','Forward 5 seconds'),'→|L'],
+        [tr('Điện ảnh toàn màn hình','Full-screen Cinema'),'F'],[tr('Bật hoặc tắt lời bài hát','Toggle lyrics'),'C'],
+        [tr('Mở hoặc đóng hướng dẫn','Toggle shortcuts'),'Ctrl + /'],[tr('Đóng cửa sổ','Close dialog'),'Esc']
+      ]);
+      return;
+    }
+    if(!current||mode!=='song'||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey)return;
+    const key=e.code;
+    if(!['ArrowLeft','ArrowRight','KeyJ','KeyL','KeyF','KeyC','KeyK','Space'].includes(key))return;
+    if(key.startsWith('Arrow')&&target.closest?.('input,[role=slider]'))return;
+    if(key==='Space'&&target.closest?.('button:focus-visible:not(#closeLyrics),a,[role=button]:focus-visible'))return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if(inCinema())wakeCinema();
+    if(['KeyJ','ArrowLeft','KeyL','ArrowRight'].includes(key)){
+      const slider=mini.hidden?scrub:miniSeek;
+      if(!canHear()||slider.disabled)return;
+      previewSeek(slider,clock.currentTime+(['KeyJ','ArrowLeft'].includes(key)?-5:5),!e.repeat);
+      applySeek(slider);
+    }else if(!e.repeat){
+      if(key==='KeyF'){if(!dialog.open)expandPlayer(false);cinema(!inCinema())}
+      else if(key==='KeyC'){if(!dialog.open)expandPlayer(true);else $('#fullMic').click()}
+      else toggle.click();
+    }
+  },true);
   restoreSession();
   select('charts');
 }
