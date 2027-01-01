@@ -4136,7 +4136,7 @@ function startManiFlixMusic(root) {
         continue;
       }
       const start=Number.isFinite(lastEnd)?lastEnd:marker;
-      if(start!==null&&row.start>start&&(marker!==null||row.start-start>=3.8)){
+      if(start!==null&&row.start-start>=3.8){
         result.push({start,breath:true,parts:[{time:start,end:row.start}]});
       }
       marker=null;
@@ -4689,26 +4689,32 @@ async function lookupAlternateLyrics(song, duration, signal, publicContact = '')
   let scrollTarget=0;
   function stopScroll(){cancelAnimationFrame(scrollFrame);scrollFrame=0}
   function glide(top){
+    const height=Math.max(1,block.clientHeight);
+    // A distant new destination needs a full easing curve even during a previous glide.
+    if(scrollFrame&&Math.abs(top-scrollTarget)<1)return;
+    stopScroll();
     scrollTarget=top;
-    if(reduceSeekMotion.matches){
-      stopScroll();block.scrollTop=Math.max(0,top);return;
-    }
-    if(scrollFrame)return;
-    const pages=Math.abs(top-block.scrollTop)/Math.max(1,block.clientHeight);
-    const duration=390+Math.min(480,180*Math.log1p(pages));
-    let last=performance.now(),elapsed=0;
+    const from=block.scrollTop;
+    const destination=()=>Math.max(0,Math.min(scrollTarget,block.scrollHeight-height));
+    if(reduceSeekMotion.matches){block.scrollTop=destination();return}
+    const pages=Math.abs(destination()-from)/height;
+    const duration=Math.min(2100,390+265*Math.log1p(pages)+Math.min(820,36*pages));
+    let last=performance.now(),elapsed=0,offset=from;
     function move(now){
       scrollFrame=0;
       if(!dialog.open||dialog.classList.contains('cover-only')||Date.now()<userScrollUntil)return;
-      const dt=Math.min(48,Math.max(1,now-last));last=now;
-      const dest=Math.max(0,Math.min(scrollTarget,block.scrollHeight-block.clientHeight));
-      const delta=dest-block.scrollTop;
-      if(Math.abs(delta)<1.1||elapsed+dt>=duration){block.scrollTop=dest;return}
-      // Smoothstep on the remaining distance keeps a reflow from restarting the scroll.
+      const dt=Math.min(35,Math.max(1,now-last));last=now;
+      const dest=destination();
+      if(elapsed+dt>=duration&&Math.abs(dest-block.scrollTop)<2){block.scrollTop=dest;return}
       const ease=x=>x*x*(3-2*x);
-      const before=ease(elapsed/duration);
-      elapsed+=dt;
-      block.scrollTop+=delta*(ease(elapsed/duration)-before)/(1-before);
+      const before=ease(Math.min(1,elapsed/duration));
+      elapsed=Math.min(duration,elapsed+dt);
+      if(Math.abs(block.scrollTop-offset)>1)offset=block.scrollTop;
+      const alpha=before<1?(ease(elapsed/duration)-before)/(1-before):1;
+      const step=(dest-offset)*alpha;
+      const cap=Math.max(6,Math.min(height*.17,height*dt*.006));
+      offset+=Math.max(-cap,Math.min(cap,step));
+      block.scrollTop=offset;
       scrollFrame=requestAnimationFrame(move);
     }
     scrollFrame=requestAnimationFrame(move);
@@ -5511,7 +5517,7 @@ function tailTransition(a,b,earliest){
       deck.covers.push(cover);art(cover,t);container.append(cover);
     }
     for(const label of [mixLabel,miniLabel]){
-      label.textContent=label===miniLabel?tr('Hòa âm','Mixing')+' · '+t.title:tr('Đang hòa âm','Mixing');
+      label.textContent=label===miniLabel?tr('Hòa âm','Mixing')+' · '+t.title:tr('Hòa âm','Mixing');
       label.title=t.title+' — '+t.artist;
     }
     const nextArt=scene.cloneNode();
@@ -5548,9 +5554,15 @@ function tailTransition(a,b,earliest){
     try{localStorage.setItem('mf.automix',mixOn?'on':'off')}catch{}
     prepareNext();notice(mixOn?'AutoMix · Bật':'AutoMix · Tắt');
   }
+  let nextQueue=null,nextIndex=-1;
   function nextSong(){
     if(!current||clock.loop)return null;
-    const index=queue.indexOf(current);
+    // The animation clock runs every frame. Re-scan only if the current slot moved.
+    if(nextQueue!==queue||queue[nextIndex]!==current){
+      nextQueue=queue;
+      nextIndex=queue.indexOf(current);
+    }
+    const index=nextIndex;
     return index<0?null:queue[index+1]??null;
   }
   function eligible(a,b){
