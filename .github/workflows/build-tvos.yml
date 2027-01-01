@@ -4,6 +4,10 @@ on:
     branches: [preview/apple-tv, preview/shared-music, preview/track-visual]
     paths: ['AppleTV/**', '.github/workflows/build-tvos.yml']
   workflow_dispatch:
+    inputs:
+      browse_only:
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -72,7 +76,7 @@ jobs:
           echo "SIM_TV=$tv" >> "$GITHUB_ENV"
       - name: Check remote navigation and saved films
         run: |
-          xcodebuild -quiet test -scheme ManiFlixTV -destination "platform=tvOS Simulator,id=$SIM_TV" -derivedDataPath Build -parallel-testing-enabled NO -resultBundlePath Remote.xcresult
+          xcodebuild -quiet test ${{ inputs.browse_only && '-only-testing:TVRemoteTests/TVRemoteTests/testMusicBrowseOnly' || '' }} -scheme ManiFlixTV -destination "platform=tvOS Simulator,id=$SIM_TV" -derivedDataPath Build -parallel-testing-enabled NO -resultBundlePath Remote.xcresult
       - name: Collect UI previews
         if: always()
         run: |

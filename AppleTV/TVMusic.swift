@@ -969,20 +969,25 @@ struct TVMusic: View {
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 35) {
-                    ForEach(Array(deck.lyrics.enumerated()), id: \.element.id) { index, row in
+                    ForEach(deck.lyrics.indices, id: \.self) { index in
+                        let row = deck.lyrics[index]
                         let previousEnd = index == 0 ? 0.0 : (deck.lyrics[index - 1].words.last?.end ?? row.start)
                         let next = index + 1 < deck.lyrics.count ? deck.lyrics[index + 1].start : deck.duration
                         if row.start - previousEnd >= 3.8 && deck.state.seconds >= previousEnd && deck.state.seconds < row.start {
                             Interlude(deck: deck, start: previousEnd, end: row.start)
                         }
                         Button { deck.seek(row.start) } label: {
-                            LyricText(row: row, end: next, active: line == row.id, deck: deck)
+                            LyricText(row: row, end: next, active: line == index, deck: deck)
                         }.buttonStyle(.plain).id(row.id)
                     }
                 }.padding(.vertical, 190).padding(.horizontal, 28)
             }.mask(LinearGradient(colors: [.clear,.white,.white,.white,.clear], startPoint: .top, endPoint: .bottom))
-            .onChange(of: line, initial: true) { _, next in
-                if let next { withAnimation(.easeInOut(duration: 0.45)) { proxy.scrollTo(next, anchor: .center) } }
+            .onChange(of: line, initial: true) { previous, next in
+                guard let next, deck.lyrics.indices.contains(next) else { return }
+                let duration = min(1.6, 0.40 + 0.07 * Double(abs(next - (previous ?? next))))
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: duration)) {
+                    proxy.scrollTo(deck.lyrics[next].id, anchor: .center)
+                }
             }
         }
     }
